@@ -77,6 +77,30 @@ python scripts/analyze_ablation.py
 
 Outputs are saved to `outputs/results/ablation_all.csv`, `outputs/results/ablation_summary.csv`, `outputs/results/per_category_delta.csv`, `outputs/figures/ablation/`, and `docs/error_analysis.md`.
 
+## Results & Full Reproduction
+
+Multi-seed summary across all 15 MVTec AD categories (seeds `42, 43, 44` for A, C, D; seed `42` for B; hardware: NVIDIA Quadro RTX 3000 6 GB):
+
+| Variant | Config | Image AUROC | Pixel AUROC | PRO | Fit (s/cat) | Infer (ms/img) | Peak GPU (MB) |
+| --- | --- | :---: | :---: | :---: | ---: | ---: | ---: |
+| `A_baseline` | 224, raw | 0.9885 ± 0.0003 | 0.9788 ± 0.0001 | 0.9095 ± 0.0003 | 36.90 | 128.99 | 1962.0 |
+| `B_enhance`† | 224, CLAHE+USM | 0.9859 | 0.9763 | 0.9025 | 31.11 | 137.47 | 1091.6 |
+| **`C_highres`** | **336, raw** | **0.9918 ± 0.0001** | **0.9811 ± 0.0000** | **0.9389 ± 0.0003** | **67.79** | **176.95** | **2098.2** |
+| `D_proposed` | 336, CLAHE+USM | 0.9902 ± 0.0002 | 0.9792 ± 0.0001 | 0.9340 ± 0.0001 | 70.82 | 173.67 | 2098.2 |
+
+To reproduce the complete pipeline end to end (Windows or Linux/Colab) and regenerate LaTeX tables and 300 DPI paper figures:
+
+```powershell
+# Full pipeline (see docs/reproducibility.md for per-step runtimes)
+.\scripts\reproduce_all.ps1
+
+# Multi-seed + paper tables/figures only:
+python scripts/run_experiments.py --variants A_baseline C_highres D_proposed --seeds 42 43 44
+python scripts/generate_paper_assets.py
+```
+
+See [docs/reproducibility.md](docs/reproducibility.md), [docs/error_analysis.md](docs/error_analysis.md), [docs/figure_captions.md](docs/figure_captions.md), and `docs/paper_tables/`.
+
 ## Folder Overview
 
 ```text

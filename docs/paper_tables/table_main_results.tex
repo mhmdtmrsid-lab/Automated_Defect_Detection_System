@@ -1,0 +1,19 @@
+\begin{table*}[t]
+\centering
+\caption{Ablation results on MVTec AD (15 categories). Variants A, C, and D report 3-seed mean $\pm$ std (seeds 42, 43, 44); Variant B$^{\dagger}$ reports single-seed (42) baseline check. Bold indicates best mean per scope.}
+\label{tab:main_results}
+\scriptsize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{llccc ccc ccc}
+\toprule
+ & & \multicolumn{3}{c}{\textbf{All Categories (15)}} & \multicolumn{3}{c}{\textbf{Objects (10)}} & \multicolumn{3}{c}{\textbf{Textures (5)}} \\
+\cmidrule(lr){3-5} \cmidrule(lr){6-8} \cmidrule(lr){9-11}
+\textbf{Variant} & \textbf{Config} & Img AUC & Pix AUC & PRO & Img AUC & Pix AUC & PRO & Img AUC & Pix AUC & PRO \\
+\midrule
+A (Baseline) & 224, raw & 0.9885$\pm$0.0003 & 0.9788$\pm$0.0001 & 0.9095$\pm$0.0003 & 0.9882$\pm$0.0004 & \textbf{0.9837$\pm$0.0000} & 0.9231$\pm$0.0003 & 0.9889$\pm$0.0001 & 0.9690$\pm$0.0001 & 0.8824$\pm$0.0004 \\
+B (Enhance)$^{\dagger}$ & 224, CLAHE+USM & 0.9859 & 0.9763 & 0.9025 & 0.9861 & 0.9833 & 0.9195 & 0.9855 & 0.9623 & 0.8686 \\
+C (HighRes) & 336, raw & \textbf{0.9918$\pm$0.0001} & \textbf{0.9811$\pm$0.0000} & \textbf{0.9389$\pm$0.0003} & \textbf{0.9912$\pm$0.0001} & 0.9831$\pm$0.0001 & \textbf{0.9466$\pm$0.0003} & \textbf{0.9930$\pm$0.0003} & \textbf{0.9772$\pm$0.0001} & \textbf{0.9234$\pm$0.0005} \\
+D (Proposed) & 336, CLAHE+USM & 0.9902$\pm$0.0002 & 0.9792$\pm$0.0001 & 0.9340$\pm$0.0001 & 0.9903$\pm$0.0003 & 0.9831$\pm$0.0001 & 0.9455$\pm$0.0003 & 0.9901$\pm$0.0001 & 0.9715$\pm$0.0001 & 0.9110$\pm$0.0003 \\
+\bottomrule
+\end{tabular}
+\end{table*}

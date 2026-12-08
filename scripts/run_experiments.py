@@ -1,4 +1,4 @@
-"""Run the 4-variant ablation study (enhancement + resolution) on MVTec AD."""
+"""Run single-seed or multi-seed ablation experiments on MVTec AD."""
 
 import argparse
 import copy
@@ -36,7 +36,7 @@ VARIANT_ORDER = ["A_baseline", "B_enhance", "C_highres", "D_proposed"]
 def parse_args() -> argparse.Namespace:
     """Parse CLI arguments."""
     parser = argparse.ArgumentParser(
-        description="Run PatchCore ablation experiments across variants and categories."
+        description="Run PatchCore ablation experiments across variants, categories, and seeds."
     )
     parser.add_argument(
         "--variants",
@@ -51,6 +51,19 @@ def parse_args() -> argparse.Namespace:
         help="Categories to evaluate (default: all 15 categories).",
     )
     parser.add_argument(
+        "--seeds",
+        nargs="+",
+        type=int,
+        default=[42],
+        help="Random seeds to evaluate (default: 42).",
+    )
+    parser.add_argument(
+        "--save-maps-seed",
+        type=int,
+        default=42,
+        help="Save compressed .npz anomaly maps only for this seed (default: 42).",
+    )
+    parser.add_argument(
         "--out-dir",
         type=str,
         default=None,
@@ -59,7 +72,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--no-reuse-baseline",
         action="store_true",
-        help="Force recomputing A_baseline even if baseline_patchcore.csv exists.",
+        help="Force recomputing seed-42 results even if already saved.",
     )
     return parser.parse_args()
 
@@ -95,41 +108,63 @@ def _build_summary_rows(df: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([df, pd.DataFrame(summary_rows)], ignore_index=True)
 
 
-def _try_reuse_baseline(
+def _try_reuse_seed42(
+    variant_name: str,
     category: str,
+    ablation_csv: Path,
     baseline_csv: Path,
     baseline_maps_dir: Path,
     variant_maps_dir: Path,
+    require_maps: bool,
 ) -> Optional[Dict[str, object]]:
-    """Reuse existing A_baseline metrics and .npz maps when available."""
-    if not baseline_csv.is_file():
-        return None
-    src_npz = baseline_maps_dir / f"{category}.npz"
-    if not src_npz.is_file():
-        return None
+    """Reuse existing seed-42 results produced by the current code when available."""
+    if ablation_csv.is_file():
+        adf = pd.read_csv(ablation_csv)
+        match = adf[(adf["variant"] == variant_name) & (adf["category"] == category)]
+        maps_ok = (not require_maps) or (variant_maps_dir / f"{category}.npz").is_file()
+        if not match.empty and maps_ok:
+            rec = match.iloc[0].to_dict()
+            return {
+                "seed": 42,
+                "variant": variant_name,
+                "category": category,
+                "type": str(rec["type"]),
+                "image_auroc": round(float(rec["image_auroc"]), 4),
+                "pixel_auroc": round(float(rec["pixel_auroc"]), 4),
+                "pro": round(float(rec["pro"]), 4),
+                "fit_time_s": round(float(rec["fit_time_s"]), 2),
+                "infer_ms_per_img": round(float(rec["infer_ms_per_img"]), 2),
+                "peak_gpu_mb": round(float(rec["peak_gpu_mb"]), 1),
+            }
 
-    df = pd.read_csv(baseline_csv)
-    match = df[df["category"] == category]
-    if match.empty:
-        return None
+    if variant_name == "A_baseline" and baseline_csv.is_file():
+        src_npz = baseline_maps_dir / f"{category}.npz"
+        if require_maps and not src_npz.is_file():
+            return None
+        bdf = pd.read_csv(baseline_csv)
+        match = bdf[bdf["category"] == category]
+        if match.empty:
+            return None
+        if require_maps:
+            variant_maps_dir.mkdir(parents=True, exist_ok=True)
+            dst_npz = variant_maps_dir / f"{category}.npz"
+            if src_npz.resolve() != dst_npz.resolve():
+                shutil.copy2(src_npz, dst_npz)
+        rec = match.iloc[0].to_dict()
+        return {
+            "seed": 42,
+            "variant": "A_baseline",
+            "category": category,
+            "type": str(rec["type"]),
+            "image_auroc": round(float(rec["image_auroc"]), 4),
+            "pixel_auroc": round(float(rec["pixel_auroc"]), 4),
+            "pro": round(float(rec["pro"]), 4),
+            "fit_time_s": round(float(rec["fit_time_s"]), 2),
+            "infer_ms_per_img": round(float(rec["infer_ms_per_img"]), 2),
+            "peak_gpu_mb": round(float(rec["peak_gpu_mb"]), 1),
+        }
 
-    variant_maps_dir.mkdir(parents=True, exist_ok=True)
-    dst_npz = variant_maps_dir / f"{category}.npz"
-    if src_npz.resolve() != dst_npz.resolve():
-        shutil.copy2(src_npz, dst_npz)
-
-    rec = match.iloc[0].to_dict()
-    return {
-        "variant": "A_baseline",
-        "category": category,
-        "type": str(rec["type"]),
-        "image_auroc": round(float(rec["image_auroc"]), 4),
-        "pixel_auroc": round(float(rec["pixel_auroc"]), 4),
-        "pro": round(float(rec["pro"]), 4),
-        "fit_time_s": round(float(rec["fit_time_s"]), 2),
-        "infer_ms_per_img": round(float(rec["infer_ms_per_img"]), 2),
-        "peak_gpu_mb": round(float(rec["peak_gpu_mb"]), 1),
-    }
+    return None
 
 
 def _evaluate_once(
@@ -139,11 +174,13 @@ def _evaluate_once(
     base_cfg: Dict,
     maps_dir: Path,
     chunk_size: int,
+    seed: int,
+    save_maps: bool,
 ) -> Dict[str, object]:
-    """Run one (variant, category) evaluation with a specific NN chunk size."""
+    """Run one (seed, variant, category) evaluation with a specific NN chunk size."""
     cfg = copy.deepcopy(base_cfg)
-    seed = int(cfg["seed"])
-    set_seed(seed)
+    cfg["seed"] = int(seed)
+    set_seed(int(seed))
 
     resize_size = int(variant_cfg["resize_size"])
     crop_size = (
@@ -154,7 +191,6 @@ def _evaluate_once(
     cfg["data"]["image_size"] = resize_size
     cfg["data"]["crop_size"] = crop_size
 
-    # Combine global enhancement parameters with variant on/off switches.
     enh_params = dict(cfg.get("preprocessing", {}))
     enh_params["use_clahe"] = bool(variant_cfg.get("use_clahe", False))
     enh_params["use_unsharp"] = bool(variant_cfg.get("use_unsharp", False))
@@ -198,7 +234,7 @@ def _evaluate_once(
         proj_dim=int(model_cfg["proj_dim"]),
         chunk_size=chunk_size,
         gaussian_sigma=float(model_cfg["gaussian_sigma"]),
-        seed=seed,
+        seed=int(seed),
         preprocess=preprocess,
         device=device,
     )
@@ -244,15 +280,16 @@ def _evaluate_once(
         fpr_limit=float(eval_cfg["fpr_limit"]),
     )
 
-    maps_dir.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(
-        maps_dir / f"{category}.npz",
-        scores=scores.astype(np.float32),
-        anomaly_maps=anomaly_maps.astype(np.float32),
-        labels=labels_np,
-        masks=masks_np,
-        defect_types=np.asarray(all_defect_types),
-    )
+    if save_maps:
+        maps_dir.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(
+            maps_dir / f"{category}.npz",
+            scores=scores.astype(np.float32),
+            anomaly_maps=anomaly_maps.astype(np.float32),
+            labels=labels_np,
+            masks=masks_np,
+            defect_types=np.asarray(all_defect_types),
+        )
 
     del model
     gc.collect()
@@ -260,6 +297,7 @@ def _evaluate_once(
         torch.cuda.empty_cache()
 
     return {
+        "seed": int(seed),
         "variant": variant_name,
         "category": category,
         "type": get_category_type(category),
@@ -278,6 +316,8 @@ def evaluate_with_oom_fallback(
     category: str,
     base_cfg: Dict,
     maps_dir: Path,
+    seed: int,
+    save_maps: bool,
 ) -> Dict[str, object]:
     """Run evaluation, halving nearest-neighbor chunk_size on CUDA OOM."""
     chunk_size = int(base_cfg["model"]["chunk_size"])
@@ -290,6 +330,8 @@ def evaluate_with_oom_fallback(
                 base_cfg=base_cfg,
                 maps_dir=maps_dir,
                 chunk_size=chunk_size,
+                seed=seed,
+                save_maps=save_maps,
             )
         except torch.cuda.OutOfMemoryError:
             gc.collect()
@@ -297,19 +339,19 @@ def evaluate_with_oom_fallback(
                 torch.cuda.empty_cache()
             next_chunk = chunk_size // 2
             print(
-                f"[WARN] CUDA OOM for {variant_name}/{category} at chunk_size={chunk_size}; "
-                f"retrying with chunk_size={next_chunk}",
+                f"[WARN] CUDA OOM for seed={seed} {variant_name}/{category} at "
+                f"chunk_size={chunk_size}; retrying with chunk_size={next_chunk}",
                 flush=True,
             )
             chunk_size = next_chunk
 
     raise RuntimeError(
-        f"CUDA OOM persisted for {variant_name}/{category} even at chunk_size=128."
+        f"CUDA OOM persisted for seed={seed} {variant_name}/{category} even at chunk_size=128."
     )
 
 
 def main() -> None:
-    """Run requested ablation variants across requested categories."""
+    """Run requested ablation variants across requested categories and seeds."""
     args = parse_args()
     cfg = load_config("configs/config.yaml")
     experiments_cfg = cfg["experiments"]
@@ -329,68 +371,84 @@ def main() -> None:
     out_dir = Path(args.out_dir or cfg["paths"]["results_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
     default_results_dir = Path(cfg["paths"]["results_dir"])
+    ablation_csv = out_dir / "ablation_all.csv"
     baseline_csv = default_results_dir / "baseline_patchcore.csv"
     baseline_maps_dir = Path(cfg["paths"]["baseline_maps_dir"])
+    all_seeds_csv = out_dir / "ablation_all_seeds.csv"
 
     all_rows: List[Dict[str, object]] = []
     total_t0 = time.perf_counter()
 
+    # Iterate variant -> seed so A completes all seeds before C, and C before D.
     for variant_name in args.variants:
         variant_cfg = experiments_cfg[variant_name]
         maps_dir = out_dir / f"{variant_name}_maps"
-        variant_rows: List[Dict[str, object]] = []
 
-        print(f"\n=== Running Variant: {variant_name} ({variant_cfg}) ===", flush=True)
-        for idx, cat in enumerate(categories, start=1):
-            reused = None
-            if variant_name == "A_baseline" and not args.no_reuse_baseline:
-                reused = _try_reuse_baseline(
-                    category=cat,
-                    baseline_csv=baseline_csv,
-                    baseline_maps_dir=baseline_maps_dir,
-                    variant_maps_dir=maps_dir,
-                )
-
-            if reused is not None:
-                row = reused
-                tag = "(reused)"
-            else:
-                row = evaluate_with_oom_fallback(
-                    variant_name=variant_name,
-                    variant_cfg=variant_cfg,
-                    category=cat,
-                    base_cfg=cfg,
-                    maps_dir=maps_dir,
-                )
-                tag = ""
-
-            variant_rows.append(row)
-            all_rows.append(row)
+        for seed in args.seeds:
+            save_maps = int(seed) == int(args.save_maps_seed)
+            variant_seed_rows: List[Dict[str, object]] = []
             print(
-                f"[{variant_name}] [{idx:2d}/{len(categories)}] {cat:11s} | "
-                f"ImgAUROC={row['image_auroc']:.4f} | "
-                f"PixAUROC={row['pixel_auroc']:.4f} | "
-                f"PRO={row['pro']:.4f} | "
-                f"fit={row['fit_time_s']:.2f}s | "
-                f"infer={row['infer_ms_per_img']:.2f}ms/img | "
-                f"peakGPU={row['peak_gpu_mb']:.1f}MB {tag}",
+                f"\n=== Running Variant: {variant_name} | Seed: {seed} "
+                f"(save_maps={save_maps}) ===",
                 flush=True,
             )
 
-        # Save per-variant CSV with summary rows.
-        var_df = pd.DataFrame(variant_rows).drop(columns=["variant"])
-        var_df_summary = _build_summary_rows(var_df)
-        var_csv = out_dir / f"{variant_name}.csv"
-        var_df_summary.to_csv(var_csv, index=False)
-        print(f"Saved per-variant summary CSV: {var_csv}", flush=True)
+            for idx, cat in enumerate(categories, start=1):
+                reused = None
+                if int(seed) == 42 and not args.no_reuse_baseline:
+                    reused = _try_reuse_seed42(
+                        variant_name=variant_name,
+                        category=cat,
+                        ablation_csv=ablation_csv,
+                        baseline_csv=baseline_csv,
+                        baseline_maps_dir=baseline_maps_dir,
+                        variant_maps_dir=maps_dir,
+                        require_maps=save_maps,
+                    )
 
-    ablation_df = pd.DataFrame(all_rows)
-    ablation_csv = out_dir / "ablation_all.csv"
-    ablation_df.to_csv(ablation_csv, index=False)
+                if reused is not None:
+                    row = reused
+                    tag = "(reused)"
+                else:
+                    row = evaluate_with_oom_fallback(
+                        variant_name=variant_name,
+                        variant_cfg=variant_cfg,
+                        category=cat,
+                        base_cfg=cfg,
+                        maps_dir=maps_dir,
+                        seed=int(seed),
+                        save_maps=save_maps,
+                    )
+                    tag = ""
+
+                variant_seed_rows.append(row)
+                all_rows.append(row)
+                print(
+                    f"[seed={seed}] [{variant_name}] [{idx:2d}/{len(categories)}] {cat:11s} | "
+                    f"ImgAUROC={row['image_auroc']:.4f} | "
+                    f"PixAUROC={row['pixel_auroc']:.4f} | "
+                    f"PRO={row['pro']:.4f} | "
+                    f"fit={row['fit_time_s']:.2f}s | "
+                    f"infer={row['infer_ms_per_img']:.2f}ms/img | "
+                    f"peakGPU={row['peak_gpu_mb']:.1f}MB {tag}",
+                    flush=True,
+                )
+
+            # Save incremental multi-seed progress after each (variant, seed) sweep.
+            pd.DataFrame(all_rows).to_csv(all_seeds_csv, index=False)
+
+            if len(args.seeds) == 1 and int(seed) == 42:
+                var_df = pd.DataFrame(variant_seed_rows).drop(columns=["seed", "variant"])
+                var_df_summary = _build_summary_rows(var_df)
+                var_csv = out_dir / f"{variant_name}.csv"
+                var_df_summary.to_csv(var_csv, index=False)
+
+    if len(args.seeds) == 1 and int(args.seeds[0]) == 42:
+        pd.DataFrame(all_rows).drop(columns=["seed"]).to_csv(ablation_csv, index=False)
 
     total_time = time.perf_counter() - total_t0
-    print(f"\n=== Ablation Complete in {total_time:.2f}s ===")
-    print(f"Saved long-format ablation table to: {ablation_csv}")
+    print(f"\n=== Multi-Seed Experiments Complete in {total_time:.2f}s ===")
+    print(f"Saved multi-seed long table to: {all_seeds_csv}")
 
 
 if __name__ == "__main__":

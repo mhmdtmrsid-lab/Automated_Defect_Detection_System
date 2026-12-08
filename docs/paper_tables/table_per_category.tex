@@ -1,0 +1,34 @@
+\begin{table*}[t]
+\centering
+\caption{Per-category Pixel AUROC and PRO (3-seed mean $\pm$ std) on MVTec AD comparing Baseline (A), HighRes (C), and Proposed (D).}
+\label{tab:per_category}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{ll ccc ccc}
+\toprule
+ & & \multicolumn{3}{c}{\textbf{Pixel AUROC}} & \multicolumn{3}{c}{\textbf{PRO (FPR $\leq$ 0.30)}} \\
+\cmidrule(lr){3-5} \cmidrule(lr){6-8}
+\textbf{Category} & \textbf{Type} & A (224) & C (336) & D (336+Enh) & A (224) & C (336) & D (336+Enh) \\
+\midrule
+bottle & object & 0.9834$\pm$0.0000 & 0.9858$\pm$0.0001 & \textbf{0.9874$\pm$0.0001} & 0.9288$\pm$0.0008 & 0.9519$\pm$0.0003 & \textbf{0.9530$\pm$0.0003} \\
+cable & object & \textbf{0.9855$\pm$0.0001} & 0.9834$\pm$0.0003 & 0.9832$\pm$0.0001 & 0.9283$\pm$0.0010 & 0.9396$\pm$0.0009 & \textbf{0.9406$\pm$0.0004} \\
+capsule & object & 0.9871$\pm$0.0001 & 0.9900$\pm$0.0001 & \textbf{0.9901$\pm$0.0001} & 0.9091$\pm$0.0020 & \textbf{0.9495$\pm$0.0005} & 0.9490$\pm$0.0011 \\
+carpet & texture & 0.9880$\pm$0.0001 & \textbf{0.9912$\pm$0.0000} & 0.9910$\pm$0.0001 & 0.9345$\pm$0.0006 & \textbf{0.9654$\pm$0.0002} & 0.9583$\pm$0.0012 \\
+grid & texture & 0.9773$\pm$0.0004 & 0.9893$\pm$0.0001 & \textbf{0.9896$\pm$0.0001} & 0.8961$\pm$0.0023 & 0.9469$\pm$0.0021 & \textbf{0.9472$\pm$0.0010} \\
+hazelnut & object & 0.9839$\pm$0.0001 & \textbf{0.9864$\pm$0.0001} & 0.9861$\pm$0.0001 & 0.9335$\pm$0.0004 & \textbf{0.9481$\pm$0.0001} & 0.9421$\pm$0.0002 \\
+leather & texture & 0.9902$\pm$0.0000 & 0.9925$\pm$0.0000 & \textbf{0.9931$\pm$0.0001} & 0.9596$\pm$0.0001 & 0.9749$\pm$0.0001 & \textbf{0.9753$\pm$0.0004} \\
+metal\_nut & object & 0.9854$\pm$0.0001 & 0.9859$\pm$0.0002 & \textbf{0.9869$\pm$0.0001} & 0.9213$\pm$0.0004 & \textbf{0.9463$\pm$0.0006} & 0.9457$\pm$0.0004 \\
+pill & object & \textbf{0.9761$\pm$0.0001} & 0.9711$\pm$0.0004 & 0.9683$\pm$0.0004 & 0.9251$\pm$0.0007 & \textbf{0.9476$\pm$0.0003} & 0.9434$\pm$0.0007 \\
+screw & object & 0.9887$\pm$0.0002 & \textbf{0.9941$\pm$0.0002} & 0.9936$\pm$0.0002 & 0.9391$\pm$0.0024 & \textbf{0.9683$\pm$0.0008} & 0.9629$\pm$0.0019 \\
+tile & texture & 0.9524$\pm$0.0005 & \textbf{0.9605$\pm$0.0002} & 0.9489$\pm$0.0002 & 0.7892$\pm$0.0006 & \textbf{0.8318$\pm$0.0006} & 0.7996$\pm$0.0004 \\
+toothbrush & object & 0.9868$\pm$0.0001 & 0.9899$\pm$0.0000 & \textbf{0.9908$\pm$0.0000} & 0.8682$\pm$0.0009 & \textbf{0.9197$\pm$0.0012} & 0.9188$\pm$0.0010 \\
+transistor & object & \textbf{0.9776$\pm$0.0002} & 0.9538$\pm$0.0008 & 0.9525$\pm$0.0007 & \textbf{0.9504$\pm$0.0005} & 0.9333$\pm$0.0002 & 0.9320$\pm$0.0006 \\
+wood & texture & 0.9372$\pm$0.0002 & \textbf{0.9522$\pm$0.0001} & 0.9351$\pm$0.0002 & 0.8326$\pm$0.0004 & \textbf{0.8981$\pm$0.0005} & 0.8745$\pm$0.0007 \\
+zipper & object & 0.9827$\pm$0.0002 & 0.9904$\pm$0.0001 & \textbf{0.9917$\pm$0.0001} & 0.9275$\pm$0.0009 & 0.9621$\pm$0.0002 & \textbf{0.9678$\pm$0.0006} \\
+\midrule
+\textbf{Mean (Objects)} & -- & \textbf{0.9837$\pm$0.0000} & 0.9831$\pm$0.0001 & 0.9831$\pm$0.0001 & 0.9231$\pm$0.0003 & \textbf{0.9466$\pm$0.0003} & 0.9455$\pm$0.0003 \\
+\textbf{Mean (Textures)} & -- & 0.9690$\pm$0.0001 & \textbf{0.9772$\pm$0.0001} & 0.9715$\pm$0.0001 & 0.8824$\pm$0.0004 & \textbf{0.9234$\pm$0.0005} & 0.9110$\pm$0.0003 \\
+\textbf{Mean (All 15)} & -- & 0.9788$\pm$0.0001 & \textbf{0.9811$\pm$0.0000} & 0.9792$\pm$0.0001 & 0.9095$\pm$0.0003 & \textbf{0.9389$\pm$0.0003} & 0.9340$\pm$0.0001 \\
+\bottomrule
+\end{tabular}
+\end{table*}
