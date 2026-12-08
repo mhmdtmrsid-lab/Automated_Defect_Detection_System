@@ -19,11 +19,11 @@ IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
 class DefaultPatchCorePreprocess(nn.Module):
-    """Default preprocessing: Resize(256) -> CenterCrop(224) -> ImageNet Normalize.
+    """Default preprocessing: Resize(R) -> CenterCrop(C) -> ImageNet Normalize.
 
     Designed as a modular callable applied to `[B, 3, H, W]` image tensors in
-    `[0, 1]` before entering the frozen backbone, so future DIP enhancement
-    modules can wrap or replace it cleanly.
+    `[0, 1]` before entering the frozen backbone, so DIP enhancement modules
+    can run before resizing (at dataset transform time or via a custom wrapper).
     """
 
     def __init__(
@@ -214,16 +214,21 @@ class PatchCore:
 
     @torch.no_grad()
     def _greedy_coreset_subsample(self, embeddings: torch.Tensor) -> torch.Tensor:
-        """Select a representative coreset using GPU greedy k-center sampling."""
+        """Select a representative coreset using GPU greedy k-center sampling.
+
+        Projects embeddings in chunks to keep peak VRAM low at higher resolutions,
+        and uses the squared-norm algebraic identity ``||x - c||^2 = ||x||^2 +
+        ||c||^2 - 2 x.c`` so each greedy step needs only a matrix-vector product.
+        """
         n_total, dim = embeddings.shape
         if self.coreset_ratio >= 1.0:
-            return embeddings
+            return embeddings.to(self.device)
 
         n_select = max(1, int(round(n_total * self.coreset_ratio)))
         if n_select >= n_total:
-            return embeddings
+            return embeddings.to(self.device)
 
-        # Reproducible sparse/Gaussian random projection onto `proj_dim` dimensions.
+        # Reproducible random projection matrix generated with fixed seed.
         gen = torch.Generator(device="cpu")
         gen.manual_seed(self.seed)
         proj_matrix = (
@@ -231,26 +236,33 @@ class PatchCore:
             / np.sqrt(self.proj_dim)
         ).to(self.device)
 
-        emb_gpu = embeddings.to(self.device)
-        projected = emb_gpu @ proj_matrix  # (N, proj_dim)
+        # Project in chunks so full (N, 1024) tensor stays on CPU.
+        projected = torch.empty((n_total, self.proj_dim), dtype=torch.float32, device=self.device)
+        proj_chunk = 32768
+        for start in range(0, n_total, proj_chunk):
+            end = min(start + proj_chunk, n_total)
+            projected[start:end] = embeddings[start:end].to(self.device) @ proj_matrix
 
-        # Pick initial center deterministically using the same seeded generator.
+        norm_sq = torch.sum(projected ** 2, dim=1)
+
         start_idx = int(torch.randint(0, n_total, (1,), generator=gen).item())
         selected_indices = torch.empty(n_select, dtype=torch.long, device=self.device)
         selected_indices[0] = start_idx
 
-        # Squared Euclidean distances to the current coreset (monotone with L2).
-        center = projected[start_idx : start_idx + 1]
-        min_sq_dists = torch.sum((projected - center) ** 2, dim=1)
+        min_sq_dists = (
+            norm_sq + norm_sq[start_idx] - 2.0 * (projected @ projected[start_idx])
+        ).clamp_min_(0.0)
 
         for i in range(1, n_select):
             next_idx = int(torch.argmax(min_sq_dists).item())
             selected_indices[i] = next_idx
-            center = projected[next_idx : next_idx + 1]
-            sq_dists = torch.sum((projected - center) ** 2, dim=1)
+            sq_dists = (
+                norm_sq + norm_sq[next_idx] - 2.0 * (projected @ projected[next_idx])
+            ).clamp_min_(0.0)
             min_sq_dists = torch.minimum(min_sq_dists, sq_dists)
 
-        return emb_gpu[selected_indices].detach()
+        selected_cpu = selected_indices.cpu()
+        return embeddings[selected_cpu].to(self.device).detach()
 
     @torch.no_grad()
     def fit(self, train_loader: Iterable) -> "PatchCore":
@@ -259,8 +271,6 @@ class PatchCore:
         for batch in train_loader:
             images = batch[0]
             emb, _, _ = self._extract_patch_embeddings(images)
-            # Keep accumulated patches on CPU until coreset subsampling to avoid
-            # spiking VRAM before the projection step.
             all_embeddings.append(emb.cpu())
 
         full_bank = torch.cat(all_embeddings, dim=0)
