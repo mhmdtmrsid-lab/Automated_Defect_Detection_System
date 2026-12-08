@@ -1,57 +1,64 @@
 # Ablation Error Analysis: DIP Enhancement & Higher Resolution on PatchCore
 
-This document summarizes the factual findings from the 4-variant ablation study across all 15 MVTec AD categories (`outputs/results/ablation_all.csv`, `outputs/results/ablation_summary.csv`, `outputs/results/per_category_delta.csv`).
+This document summarizes the factual findings from the 4-variant ablation study and 3-seed robustness evaluation (seeds `42, 43, 44`) across all 15 MVTec AD categories (`outputs/results/ablation_all.csv`, `outputs/results/ablation_all_seeds.csv`, `outputs/results/multiseed_summary.csv`, `outputs/results/per_category_multiseed.csv`, `outputs/results/statistical_tests.csv`).
 
 ---
 
-## 1. Aggregate Results & Honest Assessment
+## 1. Multi-Seed Aggregate Results & Honest Assessment
 
-| Scope | Variant | Image AUROC (Δ vs A) | Pixel AUROC (Δ vs A) | PRO (Δ vs A) | Mean Fit (s) | Mean Infer (ms/img) | Max Peak GPU (MB) |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| all | `A_baseline` (224, no enh) | 0.9887 (+0.0000) | 0.9789 (+0.0000) | 0.9097 (+0.0000) | 53.62 | 119.57 | 1962.0 |
-| all | `B_enhance` (224, CLAHE+unsharp) | 0.9859 (-0.0028) | 0.9763 (-0.0026) | 0.9025 (-0.0072) | 31.11 | 137.47 | 1091.6 |
-| all | `C_highres` (336, no enh) | **0.9918 (+0.0031)** | **0.9812 (+0.0023)** | **0.9385 (+0.0288)** | 66.38 | 162.40 | 2098.2 |
-| all | `D_proposed` (336, CLAHE+unsharp) | 0.9905 (+0.0017) | 0.9792 (+0.0004) | 0.9340 (+0.0243) | 71.34 | 172.90 | 2098.2 |
-| object | `A_baseline` | 0.9887 (+0.0000) | 0.9837 (+0.0000) | 0.9234 (+0.0000) | 52.68 | 120.62 | 1962.0 |
-| object | `B_enhance` | 0.9861 (-0.0026) | 0.9833 (-0.0005) | 0.9195 (-0.0038) | 30.43 | 136.02 | 1091.6 |
-| object | `C_highres` | **0.9912 (+0.0025)** | 0.9832 (-0.0005) | **0.9463 (+0.0230)** | 65.52 | 162.83 | 2098.2 |
-| object | `D_proposed` | 0.9906 (+0.0019) | 0.9831 (-0.0006) | 0.9454 (+0.0221) | 70.20 | 174.73 | 2098.2 |
-| texture | `A_baseline` | 0.9888 (+0.0000) | 0.9692 (+0.0000) | 0.8825 (+0.0000) | 55.51 | 117.47 | 1497.8 |
-| texture | `B_enhance` | 0.9855 (-0.0033) | 0.9623 (-0.0069) | 0.8686 (-0.0139) | 32.47 | 140.38 | 886.6 |
-| texture | `C_highres` | **0.9930 (+0.0042)** | **0.9771 (+0.0079)** | **0.9228 (+0.0404)** | 68.08 | 161.56 | 1639.4 |
-| texture | `D_proposed` | 0.9902 (+0.0014) | 0.9715 (+0.0023) | 0.9113 (+0.0288) | 73.61 | 169.24 | 1639.4 |
+| Scope | Variant | Image AUROC (mean ± std) | Pixel AUROC (mean ± std) | PRO (mean ± std) | Fit (s/cat) | Infer (ms/img) | Max Peak GPU (MB) |
+| --- | --- | :---: | :---: | :---: | ---: | ---: | ---: |
+| all | `A_baseline` (224, raw) | 0.9885 ± 0.0003 | 0.9788 ± 0.0001 | 0.9095 ± 0.0003 | 36.90 | 128.99 | 1962.0 |
+| all | `B_enhance` (224, CLAHE+USM)† | 0.9859 | 0.9763 | 0.9025 | 31.11 | 137.47 | 1091.6 |
+| all | `C_highres` (336, raw) | **0.9918 ± 0.0001** | **0.9811 ± 0.0000** | **0.9389 ± 0.0003** | 67.79 | 176.95 | 2098.2 |
+| all | `D_proposed` (336, CLAHE+USM) | 0.9902 ± 0.0002 | 0.9792 ± 0.0001 | 0.9340 ± 0.0001 | 70.82 | 173.67 | 2098.2 |
+| object | `A_baseline` | 0.9882 ± 0.0004 | **0.9837 ± 0.0000** | 0.9231 ± 0.0003 | 36.46 | 128.69 | 1962.0 |
+| object | `C_highres` | **0.9912 ± 0.0001** | 0.9831 ± 0.0001 | **0.9466 ± 0.0003** | 66.03 | 170.82 | 2098.2 |
+| object | `D_proposed` | 0.9903 ± 0.0003 | 0.9831 ± 0.0001 | 0.9455 ± 0.0003 | 69.72 | 175.09 | 2098.2 |
+| texture | `A_baseline` | 0.9889 ± 0.0001 | 0.9690 ± 0.0001 | 0.8824 ± 0.0004 | 37.78 | 129.58 | 1497.8 |
+| texture | `C_highres` | **0.9930 ± 0.0003** | **0.9772 ± 0.0001** | **0.9234 ± 0.0005** | 71.31 | 189.19 | 1639.4 |
+| texture | `D_proposed` | 0.9901 ± 0.0001 | 0.9715 ± 0.0001 | 0.9110 ± 0.0003 | 73.03 | 170.83 | 1639.4 |
 
-**Key takeaway:** `D_proposed` improves over `A_baseline` on average across all three metrics (`+0.0017` Image AUROC, `+0.0004` Pixel AUROC, `+0.0243` PRO), with PRO improving on 14 of 15 categories. However, the factorial ablation demonstrates that **increasing spatial resolution (`C_highres`, 336×336 without enhancement) accounts for the full gain and outperforms `D_proposed` on average** (`0.9918` vs `0.9905` Image AUROC, `0.9812` vs `0.9792` Pixel AUROC, `0.9385` vs `0.9340` PRO). Applying CLAHE + unsharp masking alone (`B_enhance`) **hurts** all three metrics on average (`-0.0028` Image AUROC, `-0.0026` Pixel AUROC, `-0.0072` PRO).
+*† Variant `B_enhance` was evaluated on seed 42 only (`outputs/results/ablation_all.csv`).*
 
----
-
-## 2. Categories Where `D_proposed` Helps vs. Hurts (vs. `A_baseline`)
-
-### Top Improvements (`D_proposed` minus `A_baseline`)
-- **PRO:** `grid` (`+0.0500`), `toothbrush` (`+0.0498`), `wood` (`+0.0414`), `zipper` (`+0.0406`), `capsule` (`+0.0370`), `carpet` (`+0.0254`), `bottle` (`+0.0244`), `screw` (`+0.0240`), `metal_nut` (`+0.0238`).
-- **Image AUROC:** `capsule` (`+0.0163`), `screw` (`+0.0098`), `tile` (`+0.0072`), `carpet` (`+0.0060`), `toothbrush` (`+0.0056`).
-- **Pixel AUROC:** `grid` (`+0.0121`), `zipper` (`+0.0089`), `screw` (`+0.0050`), `bottle` (`+0.0040`), `toothbrush` (`+0.0039`).
-- Notice that on a subset of structured/high-contrast categories (`grid`, `zipper`, `capsule` ImgAUROC, `bottle` PixAUROC/PRO, `cable` ImgAUROC/PRO, `leather` PixAUROC/PRO), `D_proposed` slightly edges out `C_highres`, showing that local contrast enhancement can complement high resolution when background textures are regular.
-
-### Degradations (`D_proposed` minus `A_baseline`)
-- **`transistor`:** `Pixel AUROC -0.0245`, `PRO -0.0179` (`C_highres` shows nearly the same drop: `-0.0226` Pixel AUROC, `-0.0170` PRO).
-- **`pill`:** `Image AUROC -0.0161`, `Pixel AUROC -0.0077` (though `PRO` rises `+0.0179`).
-- **`wood`:** `Image AUROC -0.0114`, `Pixel AUROC -0.0023` (whereas `C_highres` achieves `Pixel AUROC +0.0149` and `PRO +0.0658` without enhancement).
-- **`tile`:** `Pixel AUROC -0.0043` (whereas `C_highres` achieves `Pixel AUROC +0.0074` and `PRO +0.0426`).
-- **`cable`:** `Image AUROC -0.0019`, `Pixel AUROC -0.0023` (consistent across both `C_highres` and `D_proposed`).
+**Honest conclusion:** Across 3 seeds, **`C_highres` (336×336 without CLAHE/unsharp) is consistently the strongest overall variant**, outperforming both `A_baseline` and `D_proposed` on all three `all`-category means (`Image AUROC 0.9918`, `Pixel AUROC 0.9811`, `PRO 0.9389`) with very low seed-to-seed variance (`std <= 0.0003`). While `D_proposed` still beats `A_baseline` on average (`+0.0245` PRO, `14/15` categories improved, Wilcoxon `p = 0.000854`), adding CLAHE + unsharp masking lowers `Image AUROC` (`-0.0016` vs C), `Pixel AUROC` (`-0.0019` vs C), and `PRO` (`-0.0049` vs C) on average.
 
 ---
 
-## 3. Runtime & GPU Memory Trade-Off
+## 2. Paired Wilcoxon Signed-Rank Tests (`n = 15` categories, seed-averaged)
 
-- **Inference latency:** Moving from `224×224` (`A_baseline`: `119.57 ms/img`) to `336×336` (`C_highres`: `162.40 ms/img`, `+35.8%`) increases inference time due to `2.25×` more patches (`42×42 = 1,764` vs `28×28 = 784`) and a `2.25×` larger coreset memory bank. Adding CPU CLAHE + unsharp preprocessing adds another ~`10.5 ms/img` (`D_proposed`: `172.90 ms/img`, `+44.6%` vs `A_baseline`).
-- **Fit time:** `B_enhance` (`31.11s`) is faster than the original `A_baseline` log (`53.62s`) only because the coreset projection was optimized to avoid per-step `[N, 128]` GPU allocations; comparing directly under the same code (`B_enhance` vs `C_highres` vs `D_proposed`), `336×336` roughly doubles fit time (`31.11s` → `66.38s` / `71.34s`).
-- **Peak GPU memory:** All 4 variants fit comfortably inside the 6 GB Quadro RTX 3000 without OOM or chunk-size reduction (`max_peak_gpu_mb = 2098.2 MB` on `hazelnut` for `C_highres` and `D_proposed` vs `1962.0 MB` logged for `A_baseline` and `1091.6 MB` for `B_enhance`).
+| Comparison | Metric | Improved / Degraded / Tied | Mean Δ | Median Δ | Mean Seed Std | Wilcoxon W | p-value |
+| --- | --- | :---: | ---: | ---: | ---: | ---: | ---: |
+| `C_highres` vs `A_baseline` | Image AUROC | 9 / 3 / 3 | +0.0033 | +0.0010 | 0.0007 | 11.0 | 0.026855 |
+| `C_highres` vs `A_baseline` | Pixel AUROC | 12 / 3 / 0 | +0.0023 | +0.0029 | 0.0002 | 26.0 | 0.055359 |
+| `C_highres` vs `A_baseline` | PRO | 14 / 1 / 0 | +0.0293 | +0.0292 | 0.0008 | 4.0 | 0.000427 |
+| `D_proposed` vs `A_baseline` | Image AUROC | 9 / 3 / 3 | +0.0018 | +0.0010 | 0.0007 | 24.0 | 0.266113 |
+| `D_proposed` vs `A_baseline` | Pixel AUROC | 10 / 5 / 0 | +0.0004 | +0.0029 | 0.0002 | 41.0 | 0.280337 |
+| `D_proposed` vs `A_baseline` | PRO | 14 / 1 / 0 | +0.0245 | +0.0238 | 0.0008 | 6.0 | 0.000854 |
+
+- **Interpretation & limits:** For `PRO`, both `C_highres` (`median Δ = +0.0292`, `p = 0.000427`) and `D_proposed` (`median Δ = +0.0238`, `p = 0.000854`) exceed the average seed-to-seed noise (`0.0008`) by `> 29×`. For `Image AUROC` and `Pixel AUROC`, `C_highres` reaches `p = 0.0269` (Image) and borderline `p = 0.0554` (Pixel), whereas `D_proposed`'s Image/Pixel AUROC differences vs `A_baseline` are not statistically significant (`p > 0.26`). Note that `n = 15` benchmark categories are not independent random samples and no multiple-comparison correction is applied.
 
 ---
 
-## 4. Three Hypotheses Explaining These Observations
+## 3. Categories Where `C_highres` / `D_proposed` Help vs. Hurt
 
-1. **Spatial patch density drives small-defect localization (`C_highres` & `D_proposed` PRO gains):** Increasing input resolution from `224×224` to `336×336` increases `layer2` patch density from `28×28` to `42×42` (`2.25×`), directly preserving fine cracks, pinholes, and thin wire/tooth defects (`grid`, `toothbrush`, `wood`, `zipper`, `screw`, `capsule`) that were previously blurred out by `3×3` pooling and `sigma=4` smoothing.
-2. **CLAHE + unsharp masking induces domain shift against frozen ImageNet features (`B_enhance` degradation, `D_proposed < C_highres`):** Frozen `wide_resnet50_2` weights expect natural ImageNet luminance/contrast statistics. As shown in `outputs/figures/ablation/enhancement_before_after.png`, CLAHE + unsharp amplifies benign grain and stochastic speckles in normal regions (`wood` grain, `tile` speckles, `pill` red dots), increasing intra-class variance in the normal memory bank and lowering pixel/image separation compared to unenhanced `C_highres`.
-3. **Fixed convolutional receptive field hurts global structural localization on `transistor` at `336×336`:** `WideResNet-50` `layer2+layer3` kernels cover a fixed pixel area. At `336×336`, each patch sees a smaller fraction of the overall transistor layout (`~44%` of the relative object width compared to `224×224`), weakening pixel-level localization of misplaced/missing-component structural anomalies (`transistor` Pixel AUROC `-0.0226` in `C_highres`, `-0.0245` in `D_proposed`).
+- **Largest 3-seed PRO gains (`C_highres` vs `A_baseline`):** `wood` (`+0.0655`), `toothbrush` (`+0.0515`), `grid` (`+0.0508`), `tile` (`+0.0426`), `capsule` (`+0.0404`), `zipper` (`+0.0346`), `screw` (`+0.0292`).
+- **Cases where `D_proposed` edges `C_highres`:** `capsule` Image AUROC (`0.9936` vs `0.9865`), `zipper` PRO (`0.9678` vs `0.9621`) and Pixel AUROC (`0.9917` vs `0.9904`), `bottle` Pixel AUROC (`0.9874` vs `0.9858`), `leather` Pixel AUROC (`0.9931` vs `0.9925`).
+- **Consistent degradations vs `A_baseline`:**
+  - `transistor`: `C_highres` drops `Pixel AUROC -0.0238` and `PRO -0.0171` (`D_proposed`: `-0.0251` / `-0.0184`).
+  - `pill`: `C_highres` drops `Image AUROC -0.0031` and `Pixel AUROC -0.0050` (`D_proposed`: `-0.0143` / `-0.0078`), though `PRO` improves (`+0.0225` / `+0.0183`).
+  - `cable`: `C_highres` drops `Image AUROC -0.0045` and `Pixel AUROC -0.0021` (`D_proposed`: `-0.0027` / `-0.0023`), while `PRO` improves (`+0.0113` / `+0.0123`).
+
+---
+
+## 4. Runtime & GPU Memory Trade-Off
+
+- Moving from `224×224` (`A_baseline`: `36.90s` fit, `128.99 ms/img` infer, `1962.0 MB` max peak GPU) to `336×336` (`C_highres`: `67.79s` fit, `176.95 ms/img`, `2098.2 MB` max peak GPU) roughly doubles fit time and adds `+37%` inference latency due to `2.25×` patch count (`42×42` vs `28×28`). All variants stay comfortably below the 6 GB VRAM ceiling (`~2.05 GB` peak on `hazelnut`).
+
+---
+
+## 5. Three Hypotheses Explaining These Observations
+
+1. **Higher spatial patch density drives small-defect PRO gains:** Moving from `28×28` to `42×42` patches (`2.25×` density) preserves fine cracks, pinholes, and thin structural defects (`wood`, `toothbrush`, `grid`, `tile`, `capsule`, `screw`, `zipper`).
+2. **CLAHE + unsharp masking shifts textures away from frozen ImageNet features:** Amplifying local contrast and high-frequency edges exaggerates normal stochastic grain (`wood`, `tile`) and benign surface speckles (`pill`), increasing normal-patch variance relative to `C_highres`.
+3. **Fixed convolutional receptive field reduces global layout sensitivity on `transistor`:** At `336×336`, `WideResNet-50` `layer2+3` patches cover a smaller fraction of the transistor body, making large global displacement/missing-part anomalies harder to separate from normal background grids pixel-by-pixel.
