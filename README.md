@@ -45,6 +45,20 @@ Research-oriented mini project for **Image Processing (ELE 261)** investigating 
   ```
 - Training, evaluation, and visualization scripts will be added under `scripts/` and `src/` in upcoming phases, configured via `configs/config.yaml`.
 
+## Baseline
+
+The baseline model is **PatchCore** (`wide_resnet50_2` pretrained on ImageNet, `layer2` + `layer3` features, 10% greedy coreset subsampling, `sigma=4` Gaussian smoothing), configured in `configs/config.yaml`.
+
+To reproduce the baseline results across all 15 MVTec AD categories:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python tests/test_metrics.py
+python scripts/run_baseline.py
+```
+
+Outputs are written to `outputs/results/baseline_patchcore.csv`, `outputs/figures/baseline/`, and `outputs/results/baseline_maps/` (gitignored).
+
 ## Folder Overview
 
 ```text
