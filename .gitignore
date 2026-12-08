@@ -23,7 +23,7 @@ ENV/
 *.onnx
 *.safetensors
 outputs/checkpoints/
-outputs/results/baseline_maps/
+outputs/results/*_maps/
 
 # Datasets (keep data/README.md tracked)
 data/*

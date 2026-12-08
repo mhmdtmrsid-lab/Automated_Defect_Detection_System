@@ -10,6 +10,7 @@ paths:
   figures_dir: "outputs/figures"
   results_dir: "outputs/results"
   baseline_figures_dir: "outputs/figures/baseline"
+  ablation_figures_dir: "outputs/figures/ablation"
   baseline_maps_dir: "outputs/results/baseline_maps"
   checkpoints_dir: "outputs/checkpoints"
 
@@ -18,6 +19,12 @@ data:
   crop_size: 224       # Standard ImageNet/PatchCore center crop size (set null to disable)
   batch_size: 16       # Sized for 6 GB VRAM (Quadro RTX 3000)
   num_workers: 2       # Windows-friendly DataLoader workers
+
+preprocessing:
+  clip_limit: 2.0        # CLAHE clip limit on L channel in LAB space
+  tile_grid_size: [8, 8] # CLAHE tile grid dimensions
+  unsharp_sigma: 1.0     # Gaussian sigma for mild unsharp masking
+  unsharp_amount: 0.5    # Sharpening blend factor
 
 model:
   name: "patchcore"
@@ -33,3 +40,26 @@ model:
 
 evaluation:
   fpr_limit: 0.3               # Upper FPR cutoff for PRO score integration
+
+# Fixed ablation variants (do not tune on test data)
+experiments:
+  A_baseline:
+    use_clahe: false
+    use_unsharp: false
+    resize_size: 256
+    crop_size: 224
+  B_enhance:
+    use_clahe: true
+    use_unsharp: true
+    resize_size: 256
+    crop_size: 224
+  C_highres:
+    use_clahe: false
+    use_unsharp: false
+    resize_size: 384
+    crop_size: 336
+  D_proposed:
+    use_clahe: true
+    use_unsharp: true
+    resize_size: 384
+    crop_size: 336
