@@ -59,6 +59,24 @@ python scripts/run_baseline.py
 
 Outputs are written to `outputs/results/baseline_patchcore.csv`, `outputs/figures/baseline/`, and `outputs/results/baseline_maps/` (gitignored).
 
+## Proposed Method and Ablation
+
+We evaluate a 4-variant factorial ablation built on the frozen PatchCore core (`configs/config.yaml` under `experiments`):
+- `A_baseline`: no enhancement, `resize 256 -> crop 224`
+- `B_enhance`: LAB CLAHE (`clip_limit=2.0`, `tile_grid_size=(8, 8)`) + unsharp masking (`sigma=1.0`, `amount=0.5`), `resize 256 -> crop 224`
+- `C_highres`: no enhancement, `resize 384 -> crop 336`
+- `D_proposed`: LAB CLAHE + unsharp masking, `resize 384 -> crop 336`
+
+To reproduce the full 15-category ablation study and generate summary tables and figures:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python scripts/run_experiments.py
+python scripts/analyze_ablation.py
+```
+
+Outputs are saved to `outputs/results/ablation_all.csv`, `outputs/results/ablation_summary.csv`, `outputs/results/per_category_delta.csv`, `outputs/figures/ablation/`, and `docs/error_analysis.md`.
+
 ## Folder Overview
 
 ```text
