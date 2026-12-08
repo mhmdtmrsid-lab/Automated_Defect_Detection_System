@@ -9,23 +9,27 @@ paths:
   outputs_dir: "outputs"
   figures_dir: "outputs/figures"
   results_dir: "outputs/results"
+  baseline_figures_dir: "outputs/figures/baseline"
+  baseline_maps_dir: "outputs/results/baseline_maps"
   checkpoints_dir: "outputs/checkpoints"
 
 data:
-  image_size: 256
+  image_size: 256      # Initial resize resolution before optional center crop
+  crop_size: 224       # Standard ImageNet/PatchCore center crop size (set null to disable)
   batch_size: 16       # Sized for 6 GB VRAM (Quadro RTX 3000)
   num_workers: 2       # Windows-friendly DataLoader workers
-  # PLACEHOLDER: Add category list, normalization stats, and train/val split later
 
 model:
-  # PLACEHOLDER: Update once baseline and proposed architectures are finalized
-  name: "placeholder_backbone"
+  name: "patchcore"
+  backbone: "wide_resnet50_2"
   pretrained: true
-  backbone: "resnet18"
+  layers: ["layer2", "layer3"]
+  neighborhood_kernel: 3       # 3x3 local neighborhood average pooling
+  target_embed_dim: 1024       # Channel-wise adaptive avg pooling target dimension
+  coreset_ratio: 0.10          # Greedy coreset subsampling fraction (10%)
+  proj_dim: 128                # Random projection dimension for coreset selection
+  chunk_size: 2048             # Nearest-neighbor query chunk size to fit 6 GB VRAM
+  gaussian_sigma: 4.0          # Gaussian smoothing sigma on upsampled anomaly maps
 
-training:
-  # PLACEHOLDER: Update hyperparameters during baseline/proposed experiments
-  epochs: 20
-  learning_rate: 0.001
-  weight_decay: 0.0001
-  device: "cuda"
+evaluation:
+  fpr_limit: 0.3               # Upper FPR cutoff for PRO score integration

@@ -1,0 +1,319 @@
+"""Own PyTorch implementation of PatchCore for industrial anomaly detection.
+
+Reference:
+    Roth et al., "Towards Total Recall in Industrial Anomaly Detection,"
+    CVPR 2022.
+"""
+
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from scipy.ndimage import gaussian_filter
+from torchvision.models import Wide_ResNet50_2_Weights, wide_resnet50_2
+
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+
+
+class DefaultPatchCorePreprocess(nn.Module):
+    """Default preprocessing: Resize(256) -> CenterCrop(224) -> ImageNet Normalize.
+
+    Designed as a modular callable applied to `[B, 3, H, W]` image tensors in
+    `[0, 1]` before entering the frozen backbone, so future DIP enhancement
+    modules can wrap or replace it cleanly.
+    """
+
+    def __init__(
+        self,
+        resize_size: Optional[int] = 256,
+        crop_size: Optional[int] = 224,
+        mean: Sequence[float] = IMAGENET_MEAN,
+        std: Sequence[float] = IMAGENET_STD,
+    ) -> None:
+        super().__init__()
+        self.resize_size = resize_size
+        self.crop_size = crop_size
+        self.register_buffer(
+            "mean", torch.tensor(mean, dtype=torch.float32).view(1, 3, 1, 1)
+        )
+        self.register_buffer(
+            "std", torch.tensor(std, dtype=torch.float32).view(1, 3, 1, 1)
+        )
+
+    def forward(self, images: torch.Tensor) -> torch.Tensor:
+        x = images
+        if self.resize_size is not None and (
+            x.shape[-2] != self.resize_size or x.shape[-1] != self.resize_size
+        ):
+            x = F.interpolate(
+                x,
+                size=(self.resize_size, self.resize_size),
+                mode="bilinear",
+                align_corners=False,
+            )
+
+        if self.crop_size is not None and (
+            x.shape[-2] > self.crop_size or x.shape[-1] > self.crop_size
+        ):
+            x = center_crop_tensor(x, self.crop_size)
+
+        mean = self.mean.to(device=x.device, dtype=x.dtype)
+        std = self.std.to(device=x.device, dtype=x.dtype)
+        return (x - mean) / std
+
+
+def center_crop_tensor(tensor: torch.Tensor, crop_size: int) -> torch.Tensor:
+    """Center-crop a `(..., H, W)` tensor to `(..., crop_size, crop_size)`."""
+    h, w = tensor.shape[-2], tensor.shape[-1]
+    if h == crop_size and w == crop_size:
+        return tensor
+    if h < crop_size or w < crop_size:
+        raise ValueError(
+            f"Cannot center-crop spatial size {(h, w)} to larger size {crop_size}."
+        )
+    top = (h - crop_size) // 2
+    left = (w - crop_size) // 2
+    return tensor[..., top : top + crop_size, left : left + crop_size]
+
+
+class _FeatureExtractor(nn.Module):
+    """Frozen WideResNet-50 backbone returning intermediate layer feature maps."""
+
+    def __init__(
+        self,
+        layers: Sequence[str] = ("layer2", "layer3"),
+        pretrained: bool = True,
+    ) -> None:
+        super().__init__()
+        weights = Wide_ResNet50_2_Weights.IMAGENET1K_V1 if pretrained else None
+        backbone = wide_resnet50_2(weights=weights)
+        backbone.eval()
+        for param in backbone.parameters():
+            param.requires_grad_(False)
+
+        self.backbone = backbone
+        self.layers = tuple(layers)
+        self._features: Dict[str, torch.Tensor] = {}
+
+        modules = dict(self.backbone.named_children())
+        for layer_name in self.layers:
+            if layer_name not in modules:
+                raise ValueError(f"Layer {layer_name!r} not found in WideResNet-50.")
+            modules[layer_name].register_forward_hook(self._make_hook(layer_name))
+
+    def _make_hook(self, name: str) -> Callable:
+        def hook(_module: nn.Module, _inp: Tuple[torch.Tensor, ...], out: torch.Tensor) -> None:
+            self._features[name] = out
+
+        return hook
+
+    @torch.no_grad()
+    def forward(self, x: torch.Tensor) -> List[torch.Tensor]:
+        self._features.clear()
+        _ = self.backbone(x)
+        return [self._features[name] for name in self.layers]
+
+
+class PatchCore:
+    """PatchCore anomaly detector using WideResNet-50 features and greedy coreset."""
+
+    def __init__(
+        self,
+        backbone_layers: Sequence[str] = ("layer2", "layer3"),
+        pretrained: bool = True,
+        neighborhood_kernel: int = 3,
+        target_embed_dim: int = 1024,
+        coreset_ratio: float = 0.10,
+        proj_dim: int = 128,
+        chunk_size: int = 2048,
+        gaussian_sigma: float = 4.0,
+        seed: int = 42,
+        preprocess: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+        device: Optional[Union[str, torch.device]] = None,
+    ) -> None:
+        """Initialize PatchCore.
+
+        Args:
+            backbone_layers: ResNet layer names to extract and fuse.
+            pretrained: Whether to load ImageNet-pretrained WideResNet-50 weights.
+            neighborhood_kernel: Kernel size for local average pooling.
+            target_embed_dim: Output channel dimension after adaptive pooling.
+            coreset_ratio: Fraction of training patch embeddings to keep.
+            proj_dim: Random projection dimension for greedy coreset selection.
+            chunk_size: Batch size of test patches per distance computation chunk.
+            gaussian_sigma: Sigma for Gaussian smoothing of upsampled maps.
+            seed: Random seed for reproducible coreset projection and selection.
+            preprocess: Optional callable applied to `(B, 3, H, W)` input tensors
+                before the backbone. Defaults to ``DefaultPatchCorePreprocess()``.
+            device: Compute device; defaults to CUDA if available else CPU.
+        """
+        self.device = torch.device(
+            device if device is not None else ("cuda" if torch.cuda.is_available() else "cpu")
+        )
+        self.neighborhood_kernel = int(neighborhood_kernel)
+        self.target_embed_dim = int(target_embed_dim)
+        self.coreset_ratio = float(coreset_ratio)
+        self.proj_dim = int(proj_dim)
+        self.chunk_size = int(chunk_size)
+        self.gaussian_sigma = float(gaussian_sigma)
+        self.seed = int(seed)
+
+        self.preprocess = (
+            preprocess if preprocess is not None else DefaultPatchCorePreprocess()
+        )
+        if isinstance(self.preprocess, nn.Module):
+            self.preprocess.to(self.device)
+            self.preprocess.eval()
+
+        self.extractor = _FeatureExtractor(
+            layers=backbone_layers, pretrained=pretrained
+        ).to(self.device)
+        self.extractor.eval()
+
+        self.memory_bank: Optional[torch.Tensor] = None
+
+    @torch.no_grad()
+    def _extract_patch_embeddings(
+        self, images: torch.Tensor
+    ) -> Tuple[torch.Tensor, Tuple[int, int], Tuple[int, int]]:
+        """Extract locally aggregated patch embeddings and spatial metadata.
+
+        Returns:
+            Tuple of:
+                - ``embeddings``: ``(B * H_p * W_p, target_embed_dim)`` tensor.
+                - ``patch_hw``: ``(H_p, W_p)`` spatial grid size of the patches.
+                - ``input_hw``: ``(H_in, W_in)`` spatial size after preprocessing.
+        """
+        x = images.to(self.device, non_blocking=True)
+        x = self.preprocess(x)
+        input_hw = (x.shape[-2], x.shape[-1])
+
+        feats = self.extractor(x)
+        pad = self.neighborhood_kernel // 2
+        pooled = [
+            F.avg_pool2d(f, kernel_size=self.neighborhood_kernel, stride=1, padding=pad)
+            for f in feats
+        ]
+
+        target_hw = (pooled[0].shape[-2], pooled[0].shape[-1])
+        upsampled = [pooled[0]]
+        for f in pooled[1:]:
+            upsampled.append(
+                F.interpolate(f, size=target_hw, mode="bilinear", align_corners=False)
+            )
+
+        concat = torch.cat(upsampled, dim=1)  # (B, C_total, H_p, W_p)
+        b, c_total, h_p, w_p = concat.shape
+        # Pool along the channel dimension per patch to fixed `target_embed_dim`.
+        patches = concat.permute(0, 2, 3, 1).reshape(b * h_p * w_p, 1, c_total)
+        embeddings = F.adaptive_avg_pool1d(patches, self.target_embed_dim).squeeze(1)
+        return embeddings, (h_p, w_p), input_hw
+
+    @torch.no_grad()
+    def _greedy_coreset_subsample(self, embeddings: torch.Tensor) -> torch.Tensor:
+        """Select a representative coreset using GPU greedy k-center sampling."""
+        n_total, dim = embeddings.shape
+        if self.coreset_ratio >= 1.0:
+            return embeddings
+
+        n_select = max(1, int(round(n_total * self.coreset_ratio)))
+        if n_select >= n_total:
+            return embeddings
+
+        # Reproducible sparse/Gaussian random projection onto `proj_dim` dimensions.
+        gen = torch.Generator(device="cpu")
+        gen.manual_seed(self.seed)
+        proj_matrix = (
+            torch.randn(dim, self.proj_dim, generator=gen, dtype=torch.float32)
+            / np.sqrt(self.proj_dim)
+        ).to(self.device)
+
+        emb_gpu = embeddings.to(self.device)
+        projected = emb_gpu @ proj_matrix  # (N, proj_dim)
+
+        # Pick initial center deterministically using the same seeded generator.
+        start_idx = int(torch.randint(0, n_total, (1,), generator=gen).item())
+        selected_indices = torch.empty(n_select, dtype=torch.long, device=self.device)
+        selected_indices[0] = start_idx
+
+        # Squared Euclidean distances to the current coreset (monotone with L2).
+        center = projected[start_idx : start_idx + 1]
+        min_sq_dists = torch.sum((projected - center) ** 2, dim=1)
+
+        for i in range(1, n_select):
+            next_idx = int(torch.argmax(min_sq_dists).item())
+            selected_indices[i] = next_idx
+            center = projected[next_idx : next_idx + 1]
+            sq_dists = torch.sum((projected - center) ** 2, dim=1)
+            min_sq_dists = torch.minimum(min_sq_dists, sq_dists)
+
+        return emb_gpu[selected_indices].detach()
+
+    @torch.no_grad()
+    def fit(self, train_loader: Iterable) -> "PatchCore":
+        """Build the coreset memory bank from ``train/good`` images."""
+        all_embeddings: List[torch.Tensor] = []
+        for batch in train_loader:
+            images = batch[0]
+            emb, _, _ = self._extract_patch_embeddings(images)
+            # Keep accumulated patches on CPU until coreset subsampling to avoid
+            # spiking VRAM before the projection step.
+            all_embeddings.append(emb.cpu())
+
+        full_bank = torch.cat(all_embeddings, dim=0)
+        self.memory_bank = self._greedy_coreset_subsample(full_bank)
+        return self
+
+    @torch.no_grad()
+    def predict(
+        self,
+        loader: Iterable,
+        output_size: Optional[Tuple[int, int]] = None,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """Compute image-level anomaly scores and pixel-level anomaly maps.
+
+        Args:
+            loader: DataLoader yielding ``(images, masks, labels, defect_types)``.
+            output_size: Optional ``(H, W)`` size to upsample anomaly maps to.
+                Defaults to the spatial size produced by ``self.preprocess``.
+
+        Returns:
+            Tuple of ``(image_scores, anomaly_maps)`` as ``float32`` NumPy arrays
+            of shapes ``(N,)`` and ``(N, H, W)``.
+        """
+        if self.memory_bank is None:
+            raise RuntimeError("PatchCore must be fitted with fit() before predict().")
+
+        bank = self.memory_bank.to(self.device)
+        all_scores: List[float] = []
+        all_maps: List[np.ndarray] = []
+
+        for batch in loader:
+            images = batch[0]
+            batch_size = images.shape[0]
+            embeddings, (h_p, w_p), input_hw = self._extract_patch_embeddings(images)
+            target_hw = output_size if output_size is not None else input_hw
+
+            # Compute nearest-neighbor L2 distance in chunks to respect 6 GB VRAM.
+            n_patches = embeddings.shape[0]
+            min_dists = torch.empty(n_patches, dtype=torch.float32, device=self.device)
+            for start in range(0, n_patches, self.chunk_size):
+                end = min(start + self.chunk_size, n_patches)
+                dists = torch.cdist(embeddings[start:end], bank, p=2)
+                min_dists[start:end] = dists.min(dim=1).values
+
+            patch_maps = min_dists.view(batch_size, 1, h_p, w_p)
+            upsampled = F.interpolate(
+                patch_maps, size=target_hw, mode="bilinear", align_corners=False
+            ).squeeze(1)
+
+            upsampled_np = upsampled.cpu().numpy().astype(np.float32)
+            for i in range(batch_size):
+                smoothed = gaussian_filter(upsampled_np[i], sigma=self.gaussian_sigma)
+                all_maps.append(smoothed.astype(np.float32))
+                all_scores.append(float(smoothed.max()))
+
+        return np.asarray(all_scores, dtype=np.float32), np.stack(all_maps, axis=0)
