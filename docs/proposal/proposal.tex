@@ -1,0 +1,349 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{caption}
+\usepackage{float}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\begin{document}
+
+% ==============================================================================
+% TITLE PAGE
+% ==============================================================================
+\begin{titlepage}
+  \centering
+  \vspace*{1.5cm}
+  {\Large\bfseries New Ismailia National University \par}
+  \vspace{0.3cm}
+  {\large Image Processing (ELE 261) \par}
+  \vspace{2.0cm}
+
+  {\huge\bfseries Automated Defect Detection in Industrial Products:\\
+  A Systematic Study of Classical Enhancement and Input Resolution in PatchCore \par}
+  \vspace{1.2cm}
+
+  {\large Research Project Proposal and Experimental Report \par}
+  \vspace{1.8cm}
+
+  \begin{tabular}{rl}
+    \textbf{Instructor:} & Dr.\ Ahmed Magdy \\
+    \textbf{Course:}     & ELE 261 -- Image Processing \\
+    \textbf{Dataset:}    & MVTec AD (15 Industrial Categories) \\
+    \textbf{Date:}       & December 2026 \\
+  \end{tabular}
+
+  \vspace{1.5cm}
+  {\large\bfseries Team Members\par}
+  \vspace{0.4cm}
+  \begin{tabular}{cll}
+    \toprule
+    \textbf{\#} & \textbf{Name} & \textbf{Assigned Role} \\
+    \midrule
+    1 & {[Student 1 name]} & Literature Review and Paper Writing \\
+    2 & {[Student 2 name]} & Dataset Setup and Preprocessing \\
+    3 & {[Student 3 name]} & Baseline Models (PatchCore) \\
+    4 & {[Student 4 name]} & Ablation Variants (Enhancement \& Resolution) \\
+    5 & {[Student 5 name]} & Evaluation, Visualization, and Slides \\
+    \bottomrule
+  \end{tabular}
+
+  \vfill
+  {\small Repository: \url{https://github.com/mhmdtmrsid-lab/Automated_Defect_Detection_System.git}}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ==============================================================================
+% 1. PROBLEM DEFINITION AND MOTIVATION
+% ==============================================================================
+\section{Problem Definition and Motivation}
+
+\subsection{Real-World Significance}
+Automated visual inspection is critical in modern manufacturing lines—spanning pharmaceuticals, electronics, metal machining, textiles, and packaging—to catch surface scratches, cracks, contamination, and structural assembly errors before products ship. Manual human inspection is slow, fatiguing, and inconsistent across shifts, while supervised deep classifiers require large collections of labeled defect examples that are scarce or unknown prior to production. Consequently, \emph{unsupervised anomaly detection and localization}—learning a model solely from defect-free (nominal) samples and producing both an image-level anomaly score and a pixel-level defect map—has emerged as the practical industrial paradigm~\cite{bergmann2019mvtec,roth2022patchcore}.
+
+\subsection{Research Gap and Scientific Value}
+Memory-bank methods such as PatchCore~\cite{roth2022patchcore} achieve strong image-level detection using frozen ImageNet-pretrained backbones without task-specific fine-tuning. However, standard implementations typically resize industrial images (originally $700\times700$ to $1024\times1024$) down to $256\times256$ and center-crop to $224\times224$. On MVTec AD, half of all defective ground-truth masks cover $\le 1.544\%$ of the image area, with micro-defects on categories such as \texttt{screw} averaging only $0.335\%$. Aggressive downsampling risks erasing subtle cracks and pinholes, while classical digital image processing (DIP) enhancers such as Contrast Limited Adaptive Histogram Equalization (CLAHE)~\cite{zuiderveld1994clahe} and unsharp masking are frequently assumed to help low-contrast defects without rigorous factorial testing against frozen ImageNet features.
+
+\subsection{Expected Contributions}
+Rather than claiming an unvalidated architectural breakthrough, this work contributes:
+\begin{enumerate}
+  \item A clean, reproducible, open-source implementation of PatchCore~\cite{roth2022patchcore} and standard evaluation metrics (Image AUROC, Pixel AUROC, and PRO~\cite{bergmann2021mvtec_ijcv}) sized for a 6~GB workstation GPU.
+  \item A controlled, pre-specified 4-variant factorial ablation (\textbf{Baseline (224)}, \textbf{+Enhancement}, \textbf{+High-Res}, and \textbf{+High-Res+Enhancement}) across all 15 MVTec AD categories, demonstrating that higher input resolution significantly improves region localization (PRO), whereas CLAHE+unsharp enhancement degrades accuracy under frozen ImageNet representations.
+  \item Multi-seed validation (seeds 42, 43, 44), paired Wilcoxon signed-rank testing, and qualitative failure analysis identifying remaining limitations on global structural defects (\texttt{transistor}) and textured surfaces (\texttt{pill}, \texttt{tile}).
+\end{enumerate}
+
+% ==============================================================================
+% 2. LITERATURE REVIEW
+% ==============================================================================
+\section{Literature Review}
+
+\subsection{State-of-the-Art Unsupervised Anomaly Detection}
+Unsupervised industrial anomaly detection methods trained solely on nominal images fall into three main families:
+\begin{itemize}
+  \item \textbf{Pretrained Feature / Memory-Bank Methods:} SPADE~\cite{cohen2020spade} performs multi-scale $k$-nearest-neighbor matching on deep pyramid features. PaDiM~\cite{defard2021padim} models per-patch multivariate Gaussian distributions over concatenated ResNet embeddings. PatchCore~\cite{roth2022patchcore} aggregates local $3\times3$ neighborhood features from intermediate layers (\texttt{layer2} and \texttt{layer3}) of WideResNet-50~\cite{zagoruyko2016wide} and compresses them via greedy coreset subsampling to achieve high recall with tractable memory.
+  \item \textbf{Student--Teacher Knowledge Distillation:} STFPM~\cite{wang2021stfpm} trains a student pyramid to match a frozen ImageNet teacher on nominal data, flagging anomalies where feature discrepancies arise. Reverse Distillation (RD4AD)~\cite{deng2022reverse} replaces the encoder--encoder student with a one-class bottleneck and reverse decoder. EfficientAD~\cite{batzner2024efficientad} pairs a lightweight distilled network with an autoencoder to achieve millisecond-level inference.
+  \item \textbf{Classical DIP Preprocessing:} CLAHE~\cite{zuiderveld1994clahe} boosts local luminance contrast in LAB color space while bounding noise amplification via clip limits, and unsharp masking accentuates high-frequency edges. How these classical enhancers interact with frozen ImageNet backbones in memory-bank detectors is empirically tested in Section~\ref{sec:results}.
+\end{itemize}
+
+\subsection{Benchmark Datasets and Published Results}
+The MVTec AD benchmark~\cite{bergmann2019mvtec,bergmann2021mvtec_ijcv} is the standard evaluation suite for industrial surface and structural defect detection. Table~\ref{tab:lit_benchmark} lists major reference methods; published benchmark figures are marked \texttt{[VERIFY]} pending cross-checking against the original tables (see \texttt{docs/references\_to\_verify.md}), alongside our own reproduced PatchCore baseline.
+
+\begin{table}[H]
+\centering
+\caption{MVTec AD reference methods. Published numbers marked \texttt{[VERIFY]} must be confirmed directly from original paper tables; our own reproduced baseline uses the configuration in \texttt{configs/config.yaml}.}
+\label{tab:lit_benchmark}
+\small
+\begin{tabular}{llccc}
+\toprule
+\textbf{Method} & \textbf{Reference} & \textbf{Image AUROC} & \textbf{Pixel AUROC} & \textbf{PRO} \\
+\midrule
+PaDiM (WRN-50) & Defard et al.~\cite{defard2021padim} & {[VERIFY]} & {[VERIFY]} & {[VERIFY]} \\
+STFPM & Wang et al.~\cite{wang2021stfpm} & {[VERIFY]} & {[VERIFY]} & {[VERIFY]} \\
+PatchCore (10\% / WRN-50) & Roth et al.~\cite{roth2022patchcore} & {[VERIFY]} & {[VERIFY]} & {[VERIFY]} \\
+Reverse Distillation (RD4AD) & Deng \& Li~\cite{deng2022reverse} & {[VERIFY]} & {[VERIFY]} & {[VERIFY]} \\
+EfficientAD & Batzner et al.~\cite{batzner2024efficientad} & {[VERIFY]} & {[VERIFY]} & {[VERIFY]} \\
+\midrule
+Our Baseline (PatchCore, 224, 3 seeds) & Own implementation & $0.9885\pm0.0003$ & $0.9788\pm0.0001$ & $0.9095\pm0.0003$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ==============================================================================
+% 3. DATASET DESCRIPTION
+% ==============================================================================
+\section{Dataset Description}
+
+\subsection{MVTec AD Source, License, and Structure}
+We evaluate on all 15 categories of MVTec AD~\cite{bergmann2019mvtec,bergmann2021mvtec_ijcv} (CC BY-NC-SA 4.0 license), obtained manually after license acceptance and stored locally under \texttt{data/mvtec\_ad/}. The dataset comprises 10 object categories (\texttt{bottle}, \texttt{cable}, \texttt{capsule}, \texttt{hazelnut}, \texttt{metal\_nut}, \texttt{pill}, \texttt{screw}, \texttt{toothbrush}, \texttt{transistor}, \texttt{zipper}) and 5 texture categories (\texttt{carpet}, \texttt{grid}, \texttt{leather}, \texttt{tile}, \texttt{wood}). Across all 15 categories, our dataset verification confirmed zero corrupted files across 6,612 PNGs: \textbf{3,629} nominal training images, \textbf{467} nominal test images, \textbf{1,258} defective test images, and \textbf{1,258} pixel-level binary ground-truth masks.
+
+\begin{table}[H]
+\centering
+\caption{Per-category MVTec AD statistics computed by \texttt{scripts/dataset\_stats.py} (\texttt{outputs/results/dataset\_stats.csv}).}
+\label{tab:dataset_stats}
+\scriptsize
+\begin{tabular}{llrrrrlr}
+\toprule
+\textbf{Category} & \textbf{Type} & \textbf{Train Good} & \textbf{Test Good} & \textbf{Test Def.} & \textbf{Defect Types} & \textbf{Resolution} & \textbf{Mean Area (\%)} \\
+\midrule
+bottle     & object  & 209 & 20 &  63 & 3 & 900$\times$900   &  7.617 \\
+cable      & object  & 224 & 58 &  92 & 8 & 1024$\times$1024 &  4.681 \\
+capsule    & object  & 219 & 23 & 109 & 5 & 1000$\times$1000 &  1.109 \\
+carpet     & texture & 280 & 28 &  89 & 5 & 1024$\times$1024 &  2.106 \\
+grid       & texture & 264 & 21 &  57 & 5 & 1024$\times$1024 &  0.945 \\
+hazelnut   & object  & 391 & 40 &  70 & 4 & 1024$\times$1024 &  3.355 \\
+leather    & texture & 245 & 32 &  92 & 5 & 1024$\times$1024 &  0.874 \\
+metal\_nut & object  & 220 & 22 &  93 & 4 & 700$\times$700   & 14.489 \\
+pill       & object  & 267 & 26 & 141 & 7 & 800$\times$800   &  3.977 \\
+screw      & object  & 320 & 41 & 119 & 5 & 1024$\times$1024 &  0.335 \\
+tile       & texture & 230 & 33 &  84 & 5 & 840$\times$840   &  9.802 \\
+toothbrush & object  &  60 & 12 &  30 & 1 & 1024$\times$1024 &  2.141 \\
+transistor & object  & 213 & 60 &  40 & 4 & 1024$\times$1024 & 11.983 \\
+wood       & texture & 247 & 19 &  60 & 5 & 1024$\times$1024 &  5.085 \\
+zipper     & object  & 240 & 32 & 119 & 7 & 1024$\times$1024 &  2.624 \\
+\midrule
+\textbf{Total / Mean} & -- & \textbf{3629} & \textbf{467} & \textbf{1258} & -- & -- & \textbf{4.742} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Exploratory Data Analysis and Preprocessing Justification}
+Figure~\ref{fig:eda} shows the class balance, representative good vs.\ defective overlays, defect area ratios, and RGB channel statistics across MVTec AD. Three empirical findings motivate our experimental design:
+\begin{enumerate}
+  \item \textbf{Tiny defects:} The global per-image median defect footprint is only $1.544\%$ (max $49.32\%$), with \texttt{screw} ($0.335\%$), \texttt{leather} ($0.874\%$), \texttt{grid} ($0.945\%$), and \texttt{capsule} ($1.109\%$) motivating higher spatial resolution ($384\to336$).
+  \item \textbf{Channel statistics:} Overall training RGB mean ($[0.4236, 0.3949, 0.3855]$) and std ($[0.1859, 0.1803, 0.1695]$) align reasonably with ImageNet statistics ($[0.485, 0.456, 0.406]$, $[0.229, 0.224, 0.225]$), though categories vary markedly in contrast (e.g., low-contrast \texttt{leather} std $\approx 0.02\text{--}0.05$).
+  \item \textbf{Grayscale categories:} Categories such as \texttt{grid}, \texttt{screw}, and \texttt{zipper} are converted to 3-channel RGB so pretrained backbones and LAB CLAHE operate uniformly.
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.48\textwidth]{../../outputs/figures/class_balance.png}\hfill
+  \includegraphics[width=0.48\textwidth]{../../outputs/figures/defect_area_distribution.png}\\[6pt]
+  \includegraphics[width=0.48\textwidth]{../../outputs/figures/sample_grid.png}\hfill
+  \includegraphics[width=0.48\textwidth]{../../outputs/figures/pixel_intensity_stats.png}
+  \caption{Exploratory data analysis of MVTec AD: (top-left) class balance, (top-right) defect area ratio distribution, (bottom-left) sample good vs.\ defective overlays, (bottom-right) per-category RGB mean and std.}
+  \label{fig:eda}
+\end{figure}
+
+% ==============================================================================
+% 4. METHODOLOGY
+% ==============================================================================
+\section{Methodology}
+
+\subsection{Configurable Preprocessing and Classical Enhancement}
+Before resizing and ImageNet normalization, images optionally pass through a deterministic enhancer (\texttt{src/preprocessing/enhancement.py}):
+\begin{enumerate}
+  \item \textbf{LAB CLAHE:} RGB inputs are converted to CIE LAB; OpenCV CLAHE (\texttt{clip\_limit=2.0}, \texttt{tile\_grid\_size=(8,8)}) is applied strictly to the luminance ($L$) channel before converting back to RGB~\cite{zuiderveld1994clahe}.
+  \item \textbf{Mild Unsharp Masking:} An unsharp residual is added as $I_{\text{sharp}} = \mathrm{clip}(I + 0.5\,(I - G_{\sigma=1.0} * I), 0, 255)$.
+\end{enumerate}
+Both steps are toggleable from \texttt{configs/config.yaml}. Images are then bilinearly resized to $R \times R$, center-cropped to $C \times C$ (with identical center-cropping applied to ground-truth test masks), and ImageNet-normalized.
+
+\subsection{PatchCore Feature Extraction, Coreset, and Scoring}
+We implement PatchCore~\cite{roth2022patchcore} directly in PyTorch (\texttt{src/models/patchcore.py}) using a frozen, ImageNet-pretrained \texttt{wide\_resnet50\_2}~\cite{zagoruyko2016wide} backbone in evaluation mode:
+\begin{itemize}
+  \item \textbf{Multi-layer local patch descriptors:} Intermediate feature maps from \texttt{layer2} and \texttt{layer3} undergo $3\times3$ average pooling (stride 1, padding 1). \texttt{layer3} is bilinearly upsampled to \texttt{layer2} resolution ($28\times28$ at $C=224$; $42\times42$ at $C=336$), concatenated ($1536$ channels), and pooled along the channel axis via \texttt{adaptive\_avg\_pool1d} to dimension $d=1024$.
+  \item \textbf{Greedy coreset memory bank:} All training nominal patch embeddings are projected via a seeded Gaussian matrix to $128$ dimensions and subsampled to $10\%$ using GPU greedy $k$-center selection (implemented via chunked projection and the norm identity $\|x-c\|^2 = \|x\|^2 + \|c\|^2 - 2x\cdot c$ to fit well within 6~GB VRAM).
+  \item \textbf{Chunked scoring and smoothing:} Test patch distances to the memory bank are computed in chunks of $2048$ patches on GPU. The patch distance grid is bilinearly upsampled to $(C, C)$ and smoothed with a Gaussian filter ($\sigma = 4.0$); the image-level score is the maximum of the smoothed anomaly map.
+\end{itemize}
+
+\subsection{Rationale for Model Selection}
+PatchCore requires zero gradient training, reproduces reliably with fixed seeds, achieves high baseline accuracy across diverse industrial parts, and scales within our 6~GB Quadro RTX 3000 memory budget.
+
+\subsection{Proposed Pipeline Architecture}
+Figure~\ref{fig:pipeline} illustrates the complete modular pipeline evaluated across our four pre-specified variants.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+    node distance=0.45cm and 0.55cm,
+    box/.style={rectangle, draw=black!75, rounded corners=3pt, minimum height=0.95cm, minimum width=2.0cm, align=center, font=\footnotesize, fill=blue!5},
+    optbox/.style={box, dashed, fill=orange!10},
+    membox/.style={box, fill=green!8},
+    arr/.style={-{Stealth[length=2.2mm]}, thick}
+  ]
+    \node[box] (inp) {Input RGB\\Image};
+    \node[optbox, right=of inp] (enh) {Optional Enh.\\(CLAHE + USM)};
+    \node[box, right=of enh] (prep) {Resize ($R$) +\\CenterCrop ($C$)\\+ Norm};
+    \node[box, right=of prep] (bb) {Frozen WRN-50\\(\texttt{layer2+3})};
+    \node[box, right=of bb] (agg) {$3\times3$ AvgPool\\+ Upsample\\+ Pool ($1024$)};
+    \node[membox, below=0.75cm of agg] (mem) {10\% Coreset\\Memory Bank\\(Train Good)};
+    \node[box, right=of agg] (nn) {Chunked NN\\Scoring +\\Gauss ($\sigma{=}4$)};
+    \node[box, right=of nn] (out) {Anomaly Map\\+ Max Image\\Score};
+
+    \draw[arr] (inp) -- (enh);
+    \draw[arr] (enh) -- (prep);
+    \draw[arr] (prep) -- (bb);
+    \draw[arr] (bb) -- (agg);
+    \draw[arr] (agg) -- (nn);
+    \draw[arr] (agg) -- node[right, font=\scriptsize] {fit} (mem);
+    \draw[arr] (mem) -| node[below right, font=\scriptsize] {query} (nn);
+    \draw[arr] (nn) -- (out);
+  \end{tikzpicture}}
+  \caption{Pipeline architecture. Dashed block denotes the optional deterministic DIP enhancement (\texttt{ImageEnhancer}) evaluated across variants A--D.}
+  \label{fig:pipeline}
+\end{figure}
+
+% TODO: Clarify with Dr. Ahmed Magdy whether a physical/simulated holographic display deliverable is expected.
+\subsection{Visualization and Smart Holographic Display (planned/optional)}
+The continuous pixel-level anomaly heatmaps and semi-transparent defect overlays generated by our pipeline (\texttt{outputs/figures/}, \texttt{outputs/results/*\_maps/*.npz}) are exported as standard 2D image arrays and can be rendered on an interactive visualization frontend—for example, a Pepper's-ghost style holographic display for shop-floor inspection demos. No holographic hardware or display software has been built in this phase; this integration remains optional/future work pending clarification from the course instructor.
+
+% ==============================================================================
+% 5. EXPERIMENTS AND EVALUATION
+% ==============================================================================
+\section{Experiments and Evaluation}
+
+We define four fixed variants in \texttt{configs/config.yaml} prior to any test evaluation (no hyperparameter tuning on test data):
+\begin{enumerate}
+  \item \textbf{Baseline (224)} [\texttt{A\_baseline}]: No enhancement, $R=256, C=224$.
+  \item \textbf{+Enhancement} [\texttt{B\_enhance}]: LAB CLAHE + unsharp masking, $R=256, C=224$ (seed 42).
+  \item \textbf{+High-Res (best)} [\texttt{C\_highres}]: No enhancement, $R=384, C=336$.
+  \item \textbf{+High-Res+Enhancement} [\texttt{D\_proposed}]: LAB CLAHE + unsharp masking, $R=384, C=336$.
+\end{enumerate}
+All variants share \texttt{wide\_resnet50\_2}, \texttt{layer2+3}, $d=1024$, $10\%$ greedy coreset ($128$-dim projection), $\sigma=4.0$, and chunk size $2048$. Variants A, C, and D are evaluated over 3 random seeds ($42, 43, 44$) on all 15 categories using three metrics: \textbf{Image AUROC}, \textbf{Pixel AUROC}, and \textbf{PRO}~\cite{bergmann2021mvtec_ijcv} (normalized area under the Per-Region Overlap curve up to $\mathrm{FPR} \le 0.30$ using 8-connected components). Statistical significance across the 15 seed-averaged categories is assessed via two-sided paired Wilcoxon signed-rank tests.
+
+% ==============================================================================
+% 6. RESULTS AND DISCUSSION
+% ==============================================================================
+\section{Results and Discussion}
+\label{sec:results}
+
+\subsection{Quantitative Tables}
+Tables~\ref{tab:main_results}, \ref{tab:per_category}, and \ref{tab:efficiency} are generated directly from our CSVs via \texttt{scripts/generate\_paper\_assets.py}. Across 3 seeds (42, 43, 44), \textbf{Baseline (224)} achieves $0.9885\pm0.0003$ Image AUROC, $0.9788\pm0.0001$ Pixel AUROC, and $0.9095\pm0.0003$ PRO; \textbf{+High-Res} (\texttt{C\_highres}) achieves the best aggregate scores at $0.9918\pm0.0001$ Image AUROC, $0.9811\pm0.0000$ Pixel AUROC, and $0.9389\pm0.0003$ PRO; and \textbf{+High-Res+Enhancement} (\texttt{D\_proposed}) reaches $0.9902\pm0.0002$ Image AUROC, $0.9792\pm0.0001$ Pixel AUROC, and $0.9340\pm0.0001$ PRO.
+
+\input{../paper_tables/table_main_results.tex}
+\input{../paper_tables/table_per_category.tex}
+\input{../paper_tables/table_efficiency.tex}
+
+\subsection{Statistical Comparison and Qualitative Figures}
+Paired Wilcoxon signed-rank tests across $n=15$ categories confirm that \textbf{+High-Res} (\texttt{C\_highres}) significantly outperforms \textbf{Baseline (224)} in PRO ($14/15$ improved, median $\Delta = +0.0292$, $W=4.0$, $p=0.000427$) and Image AUROC ($9/3/3$, median $\Delta = +0.0010$, $W=11.0$, $p=0.026855$), with borderline Pixel AUROC improvement ($12/15$ improved, median $\Delta = +0.0029$, $W=26.0$, $p=0.055359$). These gains far exceed seed-to-seed noise (mean per-category seed std: $0.0007$ Image AUROC, $0.0002$ Pixel AUROC, $0.0008$ PRO). \textbf{+High-Res+Enhancement} (\texttt{D\_proposed}) also improves PRO significantly over Baseline ($14/15$, median $\Delta = +0.0238$, $p=0.000854$), but its Image AUROC ($p=0.266113$) and Pixel AUROC ($p=0.280337$) changes are non-significant, and it trails unenhanced \textbf{+High-Res} on all aggregate means.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{../../outputs/figures/paper/pro_multiseed_a_c_d.png}\\[6pt]
+  \includegraphics[width=0.49\textwidth]{../../outputs/figures/paper/delta_heatmap_multiseed.png}\hfill
+  \includegraphics[width=0.49\textwidth]{../../outputs/figures/ablation/enhancement_before_after.png}
+  \caption{(Top) 3-seed PRO mean $\pm$ std across categories. (Bottom-left) Multi-seed metric deltas vs.\ Baseline. (Bottom-right) Effect of LAB CLAHE + unsharp masking on \texttt{wood} and \texttt{tile}.}
+  \label{fig:proposal_ablation}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.82\textwidth]{../../outputs/figures/paper/failure_cases_highres.png}
+  \caption{Representative failure cases of \texttt{C\_highres} vs.\ \texttt{A\_baseline} on \texttt{transistor}, \texttt{pill}, \texttt{cable}, and \texttt{capsule}.}
+  \label{fig:proposal_failures}
+\end{figure}
+
+\subsection{Strengths, Negative Results, and Limitations}
+\begin{itemize}
+  \item \textbf{Main positive finding:} Increasing input resolution from $224\times224$ ($28\times28$ patches) to $336\times336$ ($42\times42$ patches, $2.25\times$ density) yields substantial PRO localization gains, especially on textures ($+0.0410$ PRO) and fine defects (\texttt{wood} $+0.0655$, \texttt{toothbrush} $+0.0515$, \texttt{grid} $+0.0508$). Peak VRAM remains $\approx 2.05$~GB ($2098.2$~MB), fitting comfortably inside 6~GB.
+  \item \textbf{Negative result (reported honestly):} Fixed CLAHE + unsharp masking alone (\textbf{+Enhancement}) degrades all three metrics ($0.9859/0.9763/0.9025$ vs.\ $0.9885/0.9788/0.9095$), and degrades \textbf{+High-Res} when combined (\textbf{+High-Res+Enhancement}). Visual inspection (Fig.~\ref{fig:proposal_ablation}, bottom-right) indicates that CLAHE amplifies benign stochastic grain on \texttt{wood} and \texttt{tile} and creates a feature shift relative to frozen ImageNet weights.
+  \item \textbf{Limitations:} Single benchmark dataset (MVTec AD), single method/backbone (PatchCore / WideResNet-50), $n=15$ non-independent categories without multiple-comparison correction, 3 seeds, and degraded Pixel AUROC on \texttt{transistor} ($-0.0238$ at $336\times336$) where a fixed pixel receptive field covers less global context.
+\end{itemize}
+
+% ==============================================================================
+% 7. POTENTIAL FOR PUBLICATION
+% ==============================================================================
+\section{Potential for Publication}
+
+In its current form, the empirical finding—that spatial patch resolution dominates classical contrast enhancement under frozen ImageNet backbones—has \textbf{modest novelty}: it is solid for a course research paper or workshop benchmark note, but requires targeted extensions before targeting a full peer-reviewed venue. Suitable target categories include:
+\begin{itemize}
+  \item {[VERIFY]} Workshops at CVPR / ICCV / WACV focused on Visual Anomaly and Novelty Detection / Industrial Anomaly Detection.
+  \item {[VERIFY]} Applied IEEE or Elsevier venues in industrial vision (e.g., IEEE Access, ICIP, Computers in Industry, Pattern Recognition Letters).
+\end{itemize}
+To elevate this work to full publication quality, we plan to investigate: (1) multi-scale feature fusion combining $224\times224$ global context (to fix \texttt{transistor}) with $336\times336$ local detail; (2) learned or adaptive lightweight preprocessing aligned with pretrained feature statistics rather than fixed CLAHE; (3) additional backbones (e.g., DINOv2 / ConvNeXt) and methods (e.g., RD4AD, EfficientAD); and (4) generalization to a second industrial benchmark such as VisA.
+
+% ==============================================================================
+% 8. DELIVERABLES AND REPOSITORY STRUCTURE
+% ==============================================================================
+\section{Deliverables}
+
+Table~\ref{tab:deliverables} tracks the project deliverables alongside our modular repository layout.
+
+\begin{table}[H]
+\centering
+\caption{Project deliverables status and submission checklist.}
+\label{tab:deliverables}
+\small
+\begin{tabular}{llp{7.2cm}}
+\toprule
+\textbf{Deliverable} & \textbf{Status} & \textbf{Location / Notes} \\
+\midrule
+Dataset setup \& EDA & Complete & \texttt{src/data/mvtec.py}, \texttt{scripts/dataset\_stats.py}, \texttt{notebooks/01\_eda.ipynb} \\
+Baseline (PatchCore) + metrics & Complete & \texttt{src/models/patchcore.py}, \texttt{src/evaluation/metrics.py}, \texttt{tests/test\_metrics.py} \\
+Enhancement \& 4-variant ablation & Complete & \texttt{src/preprocessing/enhancement.py}, \texttt{scripts/run\_experiments.py} \\
+Multi-seed \& statistical analysis & Complete & \texttt{scripts/generate\_paper\_assets.py}, \texttt{docs/error\_analysis.md} \\
+Research proposal (LaTeX/PDF) & Complete (tex) & \texttt{docs/proposal/proposal.tex} (compile via MiKTeX/Overleaf) \\
+IEEE paper draft (LaTeX/PDF) & Complete (tex) & \texttt{docs/paper/paper.tex} (with \texttt{docs/paper/TODO.md}) \\
+Presentation slides & Pending & Assigned to Role 5 (post-paper finalization) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Submission Checklist.}
+(1) Replace \texttt{[Student 1..5 name]} placeholders; (2) resolve all \texttt{VERIFY} items in \texttt{docs/references\_to\_verify.md}; (3) confirm Smart Holographic scope with Dr.\ Ahmed Magdy; (4) compile \texttt{proposal.tex} and \texttt{paper.tex} to PDF; (5) verify \texttt{python scripts/check\_paper\_numbers.py} passes.
+
+\paragraph{Reproducibility.}
+All code, pinned dependencies (\texttt{requirements.txt}), configs (\texttt{configs/config.yaml}), master scripts (\texttt{scripts/reproduce\_all.ps1} and \texttt{scripts/reproduce\_all.sh}), and result CSVs are versioned at \url{https://github.com/mhmdtmrsid-lab/Automated_Defect_Detection_System.git}. Dataset images (\texttt{data/mvtec\_ad/}) and model weights/maps are excluded by \texttt{.gitignore} in compliance with the MVTec AD license.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
