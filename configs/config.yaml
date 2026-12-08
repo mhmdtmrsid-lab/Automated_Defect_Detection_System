@@ -1,0 +1,31 @@
+# ==============================================================================
+# Global Configuration for Automated Defect Detection (MVTec AD)
+# ==============================================================================
+
+seed: 42
+
+paths:
+  data_dir: "data/mvtec_ad"
+  outputs_dir: "outputs"
+  figures_dir: "outputs/figures"
+  results_dir: "outputs/results"
+  checkpoints_dir: "outputs/checkpoints"
+
+data:
+  image_size: 256
+  batch_size: 16       # Sized for 6 GB VRAM (Quadro RTX 3000)
+  num_workers: 2       # Windows-friendly DataLoader workers
+  # PLACEHOLDER: Add category list, normalization stats, and train/val split later
+
+model:
+  # PLACEHOLDER: Update once baseline and proposed architectures are finalized
+  name: "placeholder_backbone"
+  pretrained: true
+  backbone: "resnet18"
+
+training:
+  # PLACEHOLDER: Update hyperparameters during baseline/proposed experiments
+  epochs: 20
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  device: "cuda"

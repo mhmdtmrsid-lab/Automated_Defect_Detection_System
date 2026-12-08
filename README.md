@@ -1,0 +1,82 @@
+# Automated Defect Detection in Industrial Products
+
+Research-oriented mini project for **Image Processing (ELE 261)** investigating automated surface and structural defect detection in industrial products using AI models, benchmarked on the **MVTec AD** dataset.
+
+## Team
+
+- **Member 1:** *(TBD — see `docs/team_roles.md`)*
+- **Member 2:** *(TBD)*
+- **Member 3:** *(TBD)*
+- **Member 4:** *(TBD)*
+- **Member 5:** *(TBD)*
+
+## Setup Instructions (Windows PowerShell)
+
+1. Clone the repository and navigate to the project root:
+   ```powershell
+   git clone <REPO_URL>
+   cd Automated_Defect_Detection_System
+   ```
+
+2. Create and activate the Python virtual environment (Python 3.11 recommended):
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   ```
+   > If PowerShell blocks script execution, run once:
+   > `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`
+
+3. Upgrade `pip` and install pinned dependencies (includes PyTorch CUDA `cu126` wheels):
+   ```powershell
+   python -m pip install --upgrade pip
+   pip install -r requirements.txt
+   ```
+
+4. Verify your environment and GPU setup:
+   ```powershell
+   python scripts/check_env.py
+   ```
+
+## How to Run
+
+- Environment smoke test:
+  ```powershell
+  python scripts/check_env.py
+  ```
+- Training, evaluation, and visualization scripts will be added under `scripts/` and `src/` in upcoming phases, configured via `configs/config.yaml`.
+
+## Folder Overview
+
+```text
+Automated_Defect_Detection_System/
+├── configs/             # YAML configuration files (seeds, paths, hyperparameters)
+├── data/                # Local dataset directory (gitignored except data/README.md)
+├── docs/                # Decision log and team role assignments
+├── notebooks/           # Exploratory data analysis and prototyping notebooks
+├── outputs/
+│   ├── figures/         # Generated plots and visual comparisons
+│   └── results/         # Quantitative metrics and evaluation tables
+├── scripts/             # Runnable entry-point scripts (e.g., check_env.py)
+├── src/
+│   ├── data/            # Dataset loaders and transforms
+│   ├── evaluation/      # Metrics (AUROC, F1, PRO, etc.)
+│   ├── models/          # Baseline and proposed defect detection models
+│   ├── preprocessing/   # Image preprocessing pipelines
+│   ├── utils/           # Reproducibility (seed.py) and config loading (config.py)
+│   └── visualization/   # Heatmaps, overlays, and result plots
+├── .gitignore
+├── CONTRIBUTING.md
+├── README.md
+└── requirements.txt
+```
+
+## Git Workflow
+
+Follow these rules to keep collaboration clean across all 5 team members:
+
+1. **Pull before you start:** Always sync `main` before creating a new branch (`git checkout main; git pull origin main`).
+2. **One branch per feature:** Never work directly on `main`. Branch from `main` using `feature/<name>` (or `docs/<name>` for paper/docs).
+3. **Commit small and often:** Write clear, focused commits following `<type>: <short message>`.
+4. **Open a Pull Request into `main`:** All changes must go through a PR with at least 1 teammate review.
+5. **Never push directly to `main`.**
+6. **Never commit datasets or model weights:** Keep `data/*` (except `data/README.md`), `.venv/`, and `*.pt`/`*.pth`/`*.ckpt` untracked.
