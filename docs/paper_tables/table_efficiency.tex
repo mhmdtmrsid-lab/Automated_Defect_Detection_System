@@ -1,0 +1,17 @@
+\begin{table}[t]
+\centering
+\caption{Runtime and peak GPU memory per variant on NVIDIA Quadro RTX 3000 (6 GB VRAM).}
+\label{tab:efficiency}
+\scriptsize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Variant} & \textbf{Fit (s/cat)} & \textbf{Infer (ms/img)} & \textbf{Peak GPU (MB)} \\
+\midrule
+A (Baseline, 224) & 36.90 & 128.99 & 1962.0 \\
+B (Enhance, 224)$^{\dagger}$ & 31.11 & 137.47 & 1091.6 \\
+C (HighRes, 336) & 67.79 & 176.95 & 2098.2 \\
+D (Proposed, 336) & 70.82 & 173.67 & 2098.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
