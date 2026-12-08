@@ -1,0 +1,182 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\begin{document}
+
+\title{A Systematic Study of Input Resolution and Classical Enhancement for PatchCore-Based Industrial Defect Detection}
+
+\author{
+\IEEEauthorblockN{
+{[Student 1 name]}, {[Student 2 name]}, {[Student 3 name]}, {[Student 4 name]}, {[Student 5 name]}
+}
+\IEEEauthorblockA{
+Department of Engineering / Computer Science, New Ismailia National University, Egypt\\
+Course: Image Processing (ELE 261) -- Instructor: Dr.\ Ahmed Magdy\\
+Emails: \{student1, student2, student3, student4, student5\}@example.edu
+}
+}
+
+\maketitle
+
+\begin{abstract}
+Unsupervised visual anomaly detection must detect and localize small surface defects using only defect-free training images. While PatchCore provides a strong memory-bank baseline on MVTec AD, standard settings downsample high-resolution industrial images to $224\times224$ crops, risking the loss of sub-percent defects. Moreover, classical digital image processing (DIP) enhancers such as Contrast Limited Adaptive Histogram Equalization (CLAHE) and unsharp masking are often applied heuristically before deep feature extraction without controlled verification. We present a reproducible, pre-specified 4-variant factorial study on a 6~GB GPU comparing \textbf{Baseline (224)}, \textbf{+Enhancement} (LAB CLAHE + unsharp masking), \textbf{+High-Res} ($384\to336$), and \textbf{+High-Res+Enhancement} across all 15 MVTec AD categories over three random seeds (42, 43, 44). Contrary to initial expectations, \textbf{+High-Res} without enhancement achieves the best overall performance, raising 3-seed mean PRO from $0.9095\pm0.0003$ to $0.9389\pm0.0003$ ($p=0.000427$, 14/15 categories improved), Image AUROC from $0.9885\pm0.0003$ to $0.9918\pm0.0001$, and Pixel AUROC from $0.9788\pm0.0001$ to $0.9811\pm0.0000$, while remaining within $2098.2$~MB peak VRAM. Conversely, CLAHE+unsharp degrades frozen ImageNet features on average, demonstrating that spatial patch density—not classical contrast enhancement—drives localization gains.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Industrial anomaly detection, MVTec AD, PatchCore, image resolution, CLAHE, unsharp masking, PRO metric.
+\end{IEEEkeywords}
+
+% ==============================================================================
+% I. INTRODUCTION
+% ==============================================================================
+\section{Introduction}
+Automated visual inspection in manufacturing must identify diverse surface and structural defects—such as cracks, scratches, contamination, and missing components—where anomalous training samples are scarce or unavailable~\cite{bergmann2019mvtec}. Memory-bank methods built on frozen ImageNet-pretrained backbones, notably PatchCore~\cite{roth2022patchcore}, address this cold-start setting without gradient training by storing a coreset of nominal local patch embeddings and scoring test images by nearest-neighbor distance.
+
+In standard PatchCore configurations, input images ranging from $700\times700$ to $1024\times1024$ pixels are resized to $256\times256$ and center-cropped to $224\times224$. Exploratory analysis of MVTec AD~\cite{bergmann2019mvtec} shows that half of all defective test masks cover $\le 1.544\%$ of the image, dropping to a mean of $0.335\%$ on \texttt{screw} and $0.874\%$ on \texttt{leather}. Downsampling to $224\times224$ compresses feature maps to a $28\times28$ patch grid, potentially obscuring micro-defects. Meanwhile, classical DIP enhancements such as LAB-space CLAHE~\cite{zuiderveld1994clahe} and mild unsharp masking are natural candidates for boosting low-contrast surface flaws, yet their interaction with frozen ImageNet features requires controlled testing.
+
+In this paper, we conduct a fixed-protocol, 4-variant ablation study on MVTec AD within a 6~GB GPU budget. Rather than proposing an unverified complex architecture, we isolate the effects of input resolution ($224$ vs.\ $336$) and deterministic enhancement (CLAHE + unsharp masking) over three random seeds (42, 43, 44). Our main empirical finding is clear and reported honestly: increasing spatial resolution (\textbf{+High-Res}) yields statistically significant region localization gains (PRO $+0.0293$, $p=0.000427$), whereas fixed CLAHE+unsharp enhancement (\textbf{+Enhancement}) degrades accuracy under frozen ImageNet representations.
+
+% ==============================================================================
+% II. RELATED WORK
+% ==============================================================================
+\section{Related Work}
+Unsupervised industrial anomaly detection on MVTec AD~\cite{bergmann2019mvtec,bergmann2021mvtec_ijcv} primarily follows two paradigms: feature memory banks and student--teacher distillation. SPADE~\cite{cohen2020spade} matches multi-scale pyramid features via $k$-NN without task training. PaDiM~\cite{defard2021padim} models per-patch multivariate Gaussians across concatenated ResNet features. PatchCore~\cite{roth2022patchcore} improves recall and efficiency using locally neighborhood-aggregated \texttt{layer2} and \texttt{layer3} descriptors from WideResNet-50~\cite{zagoruyko2016wide} combined with greedy coreset subsampling. Distillation methods such as STFPM~\cite{wang2021stfpm}, Reverse Distillation (RD4AD)~\cite{deng2022reverse}, and EfficientAD~\cite{batzner2024efficientad} train lightweight student networks to mimic frozen teachers on nominal images. While prior work acknowledges resolution sensitivity, controlled multi-seed ablations separating input resolution from classical DIP contrast enhancement~\cite{zuiderveld1994clahe} on memory-bank detectors remain under-documented.
+
+% ==============================================================================
+% III. METHOD
+% ==============================================================================
+\section{Method}
+
+\subsection{Pipeline Overview and Variants}
+We keep the PatchCore core strictly fixed across all experiments and vary only the preprocessing stage prior to the backbone (Fig.~\ref{fig:ieee_pipeline}):
+\begin{itemize}
+  \item \textbf{Baseline (224)} [\texttt{A\_baseline}]: Resize $R=256$, center-crop $C=224$, ImageNet normalization, no enhancement.
+  \item \textbf{+Enhancement} [\texttt{B\_enhance}]: Deterministic DIP enhancement followed by $R=256, C=224$, ImageNet normalization.
+  \item \textbf{+High-Res (best)} [\texttt{C\_highres}]: Resize $R=384$, center-crop $C=336$, ImageNet normalization, no enhancement.
+  \item \textbf{+High-Res+Enhancement} [\texttt{D\_proposed}]: Deterministic DIP enhancement followed by $R=384, C=336$, ImageNet normalization.
+\end{itemize}
+
+\begin{figure*}[t]
+  \centering
+  \resizebox{0.94\textwidth}{!}{%
+  \begin{tikzpicture}[
+    node distance=0.4cm and 0.48cm,
+    box/.style={rectangle, draw=black!80, rounded corners=2pt, minimum height=0.85cm, minimum width=1.85cm, align=center, font=\footnotesize, fill=blue!5},
+    optbox/.style={box, dashed, fill=orange!10},
+    membox/.style={box, fill=green!8},
+    arr/.style={-{Stealth[length=2mm]}, thick}
+  ]
+    \node[box] (inp) {Input RGB\\Image};
+    \node[optbox, right=of inp] (enh) {Optional Enh.\\(CLAHE + USM)};
+    \node[box, right=of enh] (prep) {Resize ($R$) +\\CenterCrop ($C$)};
+    \node[box, right=of prep] (bb) {Frozen WRN-50\\(\texttt{layer2+3})};
+    \node[box, right=of bb] (agg) {$3\times3$ AvgPool\\+ Pool ($1024$)};
+    \node[membox, below=0.55cm of agg] (mem) {10\% Coreset\\Memory Bank};
+    \node[box, right=of agg] (nn) {Chunked NN +\\Gauss ($\sigma{=}4$)};
+    \node[box, right=of nn] (out) {Anomaly Map\\+ Image Score};
+
+    \draw[arr] (inp) -- (enh);
+    \draw[arr] (enh) -- (prep);
+    \draw[arr] (prep) -- (bb);
+    \draw[arr] (bb) -- (agg);
+    \draw[arr] (agg) -- (nn);
+    \draw[arr] (agg) -- node[right, font=\scriptsize] {fit} (mem);
+    \draw[arr] (mem) -| node[below right, font=\scriptsize] {query} (nn);
+    \draw[arr] (nn) -- (out);
+  \end{tikzpicture}}
+  \caption{Modular PatchCore ablation pipeline. The dashed block applies deterministic LAB CLAHE and mild unsharp masking prior to resizing in variants B and D.}
+  \label{fig:ieee_pipeline}
+\end{figure*}
+
+\subsection{Deterministic DIP Enhancement}
+When enabled, raw RGB images are converted to CIE LAB color space; OpenCV CLAHE~\cite{zuiderveld1994clahe} (\texttt{clip\_limit=2.0}, \texttt{tile\_grid\_size=(8,8)}) is applied only to the $L$ channel before converting back to RGB. Mild unsharp masking is then applied as $I_{\text{out}} = \mathrm{clip}(I + 0.5\,(I - G_{\sigma=1.0} * I), 0, 255)$. All parameters were fixed in advance without test-set tuning.
+
+\subsection{PatchCore Backbone, Coreset, and Scoring}
+We extract \texttt{layer2} ($28\times28$ at $C=224$; $42\times42$ at $C=336$) and \texttt{layer3} features from a frozen ImageNet-pretrained \texttt{wide\_resnet50\_2}~\cite{zagoruyko2016wide} backbone. Both maps undergo $3\times3$ average pooling (padding 1); \texttt{layer3} is bilinearly upsampled to \texttt{layer2} resolution, concatenated ($1536$ channels), and channel-pooled via \texttt{adaptive\_avg\_pool1d} to $1024$ dimensions. Training patch embeddings are projected via a seeded Gaussian matrix to $128$ dimensions and compressed to $10\%$ using GPU greedy $k$-center coreset selection. To fit a 6~GB GPU at $C=336$ (up to $689{,}724$ training patches on \texttt{hazelnut}), projection is chunked and greedy updates use the norm identity $\|x-c\|^2 = \|x\|^2 + \|c\|^2 - 2x\cdot c$. At test time, nearest-neighbor distances are computed in chunks of $2048$ patches, bilinearly upsampled to $(C,C)$ (aligned with identically center-cropped ground-truth masks), and smoothed with a Gaussian kernel ($\sigma=4.0$); the image score is the map maximum.
+
+% TODO: Confirm with Dr. Ahmed Magdy whether a Pepper's-ghost holographic display prototype is required in final project demo.
+\subsection{Visualization and Smart Holographic Display (Planned/Optional)}
+The pixel-level anomaly maps and overlays produced by our pipeline can be rendered on an interactive inspection display (for example, a Pepper's-ghost style holographic display). No holographic display system has been built; this remains optional future visualization work pending instructor clarification.
+
+% ==============================================================================
+% IV. EXPERIMENTAL SETUP
+% ==============================================================================
+\section{Experimental Setup}
+\textbf{Dataset.} We evaluate all 15 categories of MVTec AD~\cite{bergmann2019mvtec} (10 object, 5 texture), totaling $3{,}629$ nominal training images, $467$ nominal test images, and $1{,}258$ defective test images with pixel masks. Grayscale categories (\texttt{grid}, \texttt{screw}, \texttt{zipper}) are converted to 3-channel RGB.
+
+\textbf{Metrics and Statistics.} We report Image AUROC, Pixel AUROC, and Per-Region Overlap (PRO)~\cite{bergmann2021mvtec_ijcv} integrated up to $\mathrm{FPR} \le 0.30$ using 8-connected ground-truth components. Variants A, C, and D are evaluated over three seeds (42, 43, 44); Variant B is evaluated on seed 42. Paired comparisons across the $n=15$ seed-averaged categories use two-sided Wilcoxon signed-rank tests alongside mean seed-to-seed standard deviation.
+
+\textbf{Hardware and Software.} Experiments run in Python 3.11.7 with PyTorch 2.14.1+cu126 and OpenCV 5.1.0 on a single NVIDIA Quadro RTX 3000 (6~GB VRAM), batch size 16, and deterministic cuDNN settings.
+
+% ==============================================================================
+% V. RESULTS
+% ==============================================================================
+\section{Results}
+
+\subsection{Aggregate Multi-Seed Comparison}
+Table~\ref{tab:main_results} summarizes 3-seed results across all 15 categories, 10 objects, and 5 textures. \textbf{+High-Res} (\texttt{C\_highres}) achieves the highest aggregate scores on Image AUROC ($0.9918\pm0.0001$), Pixel AUROC ($0.9811\pm0.0000$), and PRO ($0.9389\pm0.0003$), with particularly strong gains on textures ($+0.0410$ PRO and $+0.0081$ Pixel AUROC over Baseline). \textbf{+Enhancement} (\texttt{B\_enhance}) degrades all three metrics ($0.9859/0.9763/0.9025$), and \textbf{+High-Res+Enhancement} (\texttt{D\_proposed}, at $0.9902\pm0.0002$ Image AUROC, $0.9792\pm0.0001$ Pixel AUROC, and $0.9340\pm0.0001$ PRO) improves over Baseline but consistently trails \textbf{+High-Res}.
+
+\input{../paper_tables/table_main_results.tex}
+
+\subsection{Per-Category Results and Statistical Tests}
+Table~\ref{tab:per_category} and Figs.~\ref{fig:ieee_pro_bars}--\ref{fig:ieee_heatmap} present per-category outcomes across all 15 products. Paired Wilcoxon signed-rank tests across the 15 categories show that \textbf{+High-Res} significantly improves PRO ($14/15$ categories improved, median $\Delta = +0.0292$, $W=4.0$, $p=0.000427$) and Image AUROC ($9/3/3$, median $\Delta = +0.0010$, $W=11.0$, $p=0.026855$), with borderline Pixel AUROC improvement ($12/15$ improved, median $\Delta = +0.0029$, $W=26.0$, $p=0.055359$). These shifts substantially exceed seed-to-seed noise (mean per-category seed std: $0.0007$ Image AUROC, $0.0002$ Pixel AUROC, $0.0008$ PRO). By contrast, \textbf{+High-Res+Enhancement} significantly improves PRO ($14/15$, median $\Delta = +0.0238$, $p=0.000854$) but shows non-significant changes in Image AUROC ($p=0.266113$) and Pixel AUROC ($p=0.280337$).
+
+\input{../paper_tables/table_per_category.tex}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{../../outputs/figures/paper/pro_multiseed_a_c_d.png}
+  \caption{Per-category PRO scores (FPR $\le 0.30$) across 3 random seeds (mean $\pm$ std) for Baseline (A), +High-Res (C), and +High-Res+Enhancement (D).}
+  \label{fig:ieee_pro_bars}
+\end{figure*}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{../../outputs/figures/paper/delta_heatmap_multiseed.png}
+  \caption{Per-category Image AUROC, Pixel AUROC, and PRO deltas relative to the 3-seed Baseline (A). Variant B* uses seed 42; C and D use 3-seed means.}
+  \label{fig:ieee_heatmap}
+\end{figure}
+
+\subsection{Efficiency and Failure Cases}
+Table~\ref{tab:efficiency} reports runtime and VRAM usage. Increasing crop size from $224$ to $336$ ($2.25\times$ patches) roughly doubles fit time ($36.90\to67.79$~s/cat) and adds $+37\%$ inference latency ($128.99\to176.95$~ms/img), while peak VRAM reaches $2098.2$~MB (zero out-of-memory failures on 6~GB). Figure~\ref{fig:ieee_failures} highlights four representative failure or regression cases of \textbf{+High-Res}, including \texttt{transistor} (Pixel AUROC $-0.0238$), \texttt{pill} (Image AUROC $-0.0031$), \texttt{cable}, and a micro-crack on \texttt{capsule}.
+
+\input{../paper_tables/table_efficiency.tex}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{../../outputs/figures/paper/failure_cases_highres.png}
+  \caption{Representative failure cases of \texttt{C\_highres} vs.\ \texttt{A\_baseline} on \texttt{transistor}, \texttt{pill}, \texttt{cable}, and \texttt{capsule}.}
+  \label{fig:ieee_failures}
+\end{figure}
+
+% ==============================================================================
+% VI. DISCUSSION AND LIMITATIONS
+% ==============================================================================
+\section{Discussion and Limitations}
+Our factorial results support three mechanistic interpretations:
+\begin{enumerate}
+  \item \textbf{Spatial patch density drives small-defect localization:} Expanding the \texttt{layer2} grid from $28\times28$ to $42\times42$ preserves tiny defects (\texttt{wood} PRO $+0.0655$, \texttt{toothbrush} $+0.0515$, \texttt{grid} $+0.0508$, \texttt{tile} $+0.0426$, \texttt{capsule} $+0.0404$).
+  \item \textbf{CLAHE + unsharp induces domain shift:} Because WideResNet-50 weights remain frozen on ImageNet statistics, local histogram equalization exaggerates normal stochastic grain (\texttt{wood}, \texttt{tile}) and benign pill speckles, reducing normal-to-anomalous margin.
+  \item \textbf{Receptive-field trade-off on global layouts:} At $336\times336$, fixed pixel-size convolutional kernels cover a smaller fraction of large objects, explaining the Pixel AUROC drop on misplaced/missing \texttt{transistor} components ($-0.0238$).
+\end{enumerate}
+
+\textbf{Limitations.} This study is restricted to a single dataset (MVTec AD), a single detector and backbone (PatchCore with WideResNet-50), and three seeds on four pre-specified variants. Moreover, the $n=15$ benchmark categories are not independent samples, and no multiple-comparison correction was applied to the Wilcoxon tests.
+
+% ==============================================================================
+% VII. CONCLUSION AND FUTURE WORK
+% ==============================================================================
+\section{Conclusion and Future Work}
+We presented a controlled, multi-seed evaluation of classical DIP enhancement and input resolution for PatchCore on MVTec AD within a 6~GB GPU budget. Increasing spatial resolution from $224\times224$ to $336\times336$ (\textbf{+High-Res}) yields a statistically significant $+0.0293$ PRO gain ($p=0.000427$) across 14 of 15 categories, whereas fixed LAB CLAHE + unsharp masking does not improve frozen ImageNet features on average. Future work will combine multi-scale ($224+336$) representations to retain global context on structural objects, test learned feature-aligned preprocessors, evaluate additional backbones and datasets (e.g., VisA), and explore interactive anomaly map rendering once the planned visualization scope is finalized.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
