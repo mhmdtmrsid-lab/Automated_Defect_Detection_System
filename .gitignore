@@ -25,6 +25,13 @@ ENV/
 outputs/checkpoints/
 outputs/results/*_maps/
 
+# Generated one-click demo sample (scripts/run_demo.py)
+demo/sample/*
+!demo/sample/.gitkeep
+outputs/uploads/
+outputs/predictions/
+outputs/app_history.json
+
 # Datasets (keep data/README.md tracked)
 data/*
 !data/README.md

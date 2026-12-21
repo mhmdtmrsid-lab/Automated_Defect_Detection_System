@@ -41,6 +41,57 @@ See `docs/team_roles.md` for the team's role areas.
 
 ## How to Run
 
+### One-click inspection app (Windows)
+
+After the one-time setup above and placing MVTec AD under `data/mvtec_ad/`,
+just **double-click `run_demo.bat`** in the project root. No PowerShell
+commands are needed for everyday runs. It will:
+
+1. Use `.venv\Scripts\python.exe` when present (otherwise `python`).
+2. Fit + calibrate the `bottle` / `C_highres` checkpoint **only on the
+   first run** (a few minutes); later runs reuse
+   `outputs/checkpoints/bottle_C_highres_seed42/` and skip fitting.
+3. Predict the default sample image
+   (`data/mvtec_ad/bottle/test/broken_large/000.png`), copy the outputs to
+   `demo/sample/`, start a local server, and open the Smart Holographic
+   viewer in your browser with the result already loaded.
+4. Keep serving until you press **Ctrl+C** in the demo window.
+
+In the browser app you can:
+
+- **Upload & inspect** any JPG/PNG/BMP/WebP image — single or batch
+  (up to 20) — or capture a camera snapshot, choosing any of the 15
+  MVTec AD categories and any ablation variant. Accuracy is best when
+  the product, framing, and background resemble that category's
+  training images.
+- **Custom Product mode:** name a new product and upload good/reference
+  photos of it (at least 10, 30+ recommended). They are saved under
+  `data/custom/<name>/train/good/`, a checkpoint is fitted + calibrated,
+  and the product appears in the Category list for future inspections.
+- **Model management:** checkpoint status (threshold, fingerprint,
+  memory-bank shape) with Fit/Refit buttons. Fitting/prediction run as
+  background jobs with live status and log tail; a category/variant is
+  auto-fitted on first inspection.
+- **Dataset samples:** browse test images per category/defect type and
+  inspect one with a click.
+- **History & dashboard:** every inspection is recorded in
+  `outputs/app_history.json` (uploads in `outputs/uploads/`, outputs in
+  `outputs/predictions/`), with filters, click-to-reload, delete, CSV
+  export, and dashboard cards (totals, good/defective, defective rate,
+  average score, per-category bars).
+- **Reports:** download `result.json`, `overlay.png`, or a
+  self-contained HTML inspection report.
+
+The server binds to `127.0.0.1` only — uploads and history never leave
+this machine. Stop it with **Ctrl+C** in the demo window (or close the
+window).
+
+Launcher options: `--category`, `--variant`, `--image`, `--checkpoint`,
+`--port`, `--refit`, `--no-open`, `--no-serve`. The same launcher works
+from a terminal on any OS: `python scripts/run_demo.py`.
+
+### Manual commands
+
 - Environment smoke test:
   ```powershell
   python scripts/check_env.py
