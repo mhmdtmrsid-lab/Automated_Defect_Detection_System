@@ -327,10 +327,20 @@ function setUploadError(message) {
   box.textContent = message || "";
 }
 
+/* Presentational: keep the search icon in the Inspect button label. */
+const INSPECT_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>';
+
+function setInspectLabel(label) {
+  $("btn-inspect").innerHTML = INSPECT_ICON + label;
+}
+
 function setBusy(busy, label) {
   state.inspecting = busy;
   $("btn-inspect").disabled = busy || !state.uploadFiles.length;
-  $("btn-inspect").textContent = label || "Inspect image";
+  setInspectLabel(label || "Inspect image");
   $("btn-fit").disabled = busy;
   $("btn-refit").disabled = busy;
 }
@@ -355,8 +365,9 @@ function selectUploadFiles(fileList, autoInspect = false) {
   $("upload-name").textContent =
     files.length === 1 ? files[0].name : `${files.length} images selected`;
   $("btn-inspect").disabled = state.inspecting;
-  $("btn-inspect").textContent =
-    files.length === 1 ? "Inspect image" : `Inspect ${files.length} images`;
+  setInspectLabel(
+    files.length === 1 ? "Inspect image" : `Inspect ${files.length} images`
+  );
   setUploadError("");
   setUploadStatus("Ready. Press Inspect, or change category/variant first.");
   loadImageFile(files[0], "original");
@@ -398,10 +409,11 @@ async function inspectUpload() {
     reportInspectionError(error);
   } finally {
     setBusy(false);
-    $("btn-inspect").textContent =
+    setInspectLabel(
       state.uploadFiles.length > 1
         ? `Inspect ${state.uploadFiles.length} images`
-        : "Inspect image";
+        : "Inspect image"
+    );
   }
 }
 
