@@ -3,63 +3,74 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Smart Holographic Inspection App — Automated Defect Detection</title>
+<meta name="color-scheme" content="dark">
+<title>Smart Holographic Inspection — Automated Defect Detection</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+
 <header class="topbar">
-  <div>
-    <h1>Smart Holographic Inspection App</h1>
-    <p class="subtitle">Automated Defect Detection in Industrial Products · ELE 261</p>
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M24 4 42 14v20L24 44 6 34V14Z"/>
+        <path d="M6 14l18 10 18-10M24 24v20"/>
+        <circle cx="24" cy="24" r="3.2" fill="currentColor" stroke="none"/>
+      </svg>
+    </div>
+    <div class="brand-text">
+      <h1>Smart Holographic Inspection</h1>
+      <p class="subtitle">Automated Defect Detection in Industrial Products · ELE 261</p>
+    </div>
   </div>
-  <p class="disclaimer">
-    Visualization layer only: this page renders PatchCore results in a
-    holographic style. It is <strong>not</strong> physical holography hardware.
-    Everything runs locally on this machine.
-  </p>
+  <div class="topbar-side">
+    <p class="system-status">
+      <span class="status-dot" aria-hidden="true"></span>
+      Local system · PatchCore on MVTec AD
+    </p>
+  </div>
 </header>
 
 <section class="dashboard" aria-label="Inspection dashboard">
-  <div class="dash-card"><span class="dash-value" id="dash-total">0</span><span class="dash-label">Inspections</span></div>
-  <div class="dash-card good"><span class="dash-value" id="dash-good">0</span><span class="dash-label">Good</span></div>
-  <div class="dash-card bad"><span class="dash-value" id="dash-defective">0</span><span class="dash-label">Defective</span></div>
-  <div class="dash-card"><span class="dash-value" id="dash-rate">—</span><span class="dash-label">Defective rate</span></div>
-  <div class="dash-card"><span class="dash-value" id="dash-avg">—</span><span class="dash-label">Average score</span></div>
+  <div class="dash-card">
+    <span class="dash-value" id="dash-total">0</span>
+    <span class="dash-label">Inspections</span>
+  </div>
+  <div class="dash-card good">
+    <span class="dash-value" id="dash-good">0</span>
+    <span class="dash-label">Good</span>
+  </div>
+  <div class="dash-card bad">
+    <span class="dash-value" id="dash-defective">0</span>
+    <span class="dash-label">Defective</span>
+  </div>
+  <div class="dash-card">
+    <span class="dash-value" id="dash-rate">—</span>
+    <span class="dash-label">Defective rate</span>
+  </div>
+  <div class="dash-card">
+    <span class="dash-value" id="dash-avg">—</span>
+    <span class="dash-label">Average score</span>
+  </div>
   <div class="dash-card dash-categories">
     <span class="dash-label">Inspections per category</span>
-    <div id="dash-per-category" class="category-bars"><span class="hint">No inspections yet.</span></div>
+    <div id="dash-per-category" class="category-bars">
+      <span class="hint">No inspections yet.</span>
+    </div>
   </div>
 </section>
 
 <main class="layout">
-  <section class="controls panel">
-    <h2>Upload &amp; inspect</h2>
-    <p class="hint">
-      Upload one image or a batch, or capture from the camera. The first
-      inspection of a category/variant fits its model and can take a few
-      minutes; later inspections reuse it.
-    </p>
-    <p class="hint accuracy-note">
-      Any JPG/PNG can be inspected with a chosen category model. Accuracy
-      is best when the product, framing, and background resemble that
-      category's training images — for a different product, create a
-      Custom Product below from good reference photos of it.
-    </p>
-    <div class="upload-zone" id="upload-zone" role="button" tabindex="0"
-         aria-label="Upload images to inspect">
-      <strong>Upload image(s)</strong>
-      <span>Click here or drag &amp; drop (batch supported)</span>
-      <span class="upload-name" id="upload-name">No image selected</span>
+
+  <!-- ============ Setup & upload ============ -->
+  <section class="controls panel" aria-label="Inspection setup">
+    <div class="panel-head">
+      <span class="step-badge" aria-hidden="true">1</span>
+      <div>
+        <h2>Set up &amp; inspect</h2>
+      </div>
     </div>
-    <input type="file" id="input-upload" multiple
-           accept="image/png,image/jpeg,image/bmp,image/webp" hidden>
-    <div class="button-row">
-      <button type="button" id="btn-camera" class="layer-btn">📷 Camera</button>
-      <button type="button" id="btn-snapshot" class="layer-btn" disabled>Snapshot</button>
-      <button type="button" id="btn-camera-stop" class="layer-btn" disabled>Stop</button>
-    </div>
-    <video id="camera-video" class="camera-video" autoplay playsinline muted hidden></video>
-    <canvas id="camera-canvas" hidden></canvas>
 
     <label class="file-field">
       <span>Category</span>
@@ -82,25 +93,60 @@
       </select>
     </label>
     <label class="file-field">
-      <span>Variant</span>
+      <span>Model variant</span>
       <select id="select-variant">
         <option value="A_baseline">A_baseline (224, raw)</option>
         <option value="B_enhance">B_enhance (224, CLAHE+USM)</option>
-        <option value="C_highres" selected>C_highres (336, raw) ★ best</option>
+        <option value="C_highres" selected>C_highres (336, raw) — best</option>
         <option value="D_proposed">D_proposed (336, CLAHE+USM)</option>
       </select>
     </label>
     <label class="file-field">
-      <span>Pixel threshold (optional)</span>
+      <span>Pixel threshold <em class="optional">optional</em></span>
       <input type="number" id="input-pixel-threshold" min="0" step="0.01"
              placeholder="Default: image threshold">
     </label>
+
+    <div class="upload-zone" id="upload-zone" role="button" tabindex="0"
+         aria-label="Upload images to inspect">
+      <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 16V4m0 0 4 4m-4-4L8 8"/>
+        <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>
+      </svg>
+      <strong>Upload image(s)</strong>
+      <span>Click or drag &amp; drop · batch supported</span>
+      <span class="upload-name" id="upload-name">No image selected</span>
+    </div>
+    <input type="file" id="input-upload" multiple
+           accept="image/png,image/jpeg,image/bmp,image/webp" hidden>
+
+    <div class="button-row">
+      <button type="button" id="btn-camera" class="btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/>
+          <circle cx="12" cy="14" r="3.5"/>
+        </svg>
+        Camera
+      </button>
+      <button type="button" id="btn-snapshot" class="btn" disabled>Snapshot</button>
+      <button type="button" id="btn-camera-stop" class="btn" disabled>Stop</button>
+    </div>
+    <video id="camera-video" class="camera-video" autoplay playsinline muted hidden></video>
+    <canvas id="camera-canvas" hidden></canvas>
+
     <button type="button" id="btn-inspect" class="inspect-btn" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>
+      </svg>
       Inspect image
     </button>
+
     <div class="job-box" id="job-box" hidden>
       <div class="job-head">
-        <span id="job-status">Queued...</span>
+        <span id="job-status">Queued…</span>
         <span id="job-spinner" class="spinner" aria-hidden="true"></span>
       </div>
       <pre class="job-log" id="job-log"></pre>
@@ -108,85 +154,102 @@
     <p class="hint upload-status" id="upload-status" aria-live="polite"></p>
     <p class="upload-error" id="upload-error" role="alert" hidden></p>
 
-    <h2>Model</h2>
-    <div class="model-status" id="model-status">Checking checkpoint...</div>
+    <div class="divider" role="separator"></div>
+
+    <h3 class="section-title">Model</h3>
+    <div class="model-status" id="model-status">Checking checkpoint…</div>
     <div class="button-row">
-      <button type="button" id="btn-fit" class="layer-btn">Fit model</button>
-      <button type="button" id="btn-refit" class="layer-btn">Refit</button>
+      <button type="button" id="btn-fit" class="btn">Fit model</button>
+      <button type="button" id="btn-refit" class="btn">Refit</button>
     </div>
 
-    <h2>Custom product</h2>
-    <p class="hint">
-      Name a new product and upload good/reference photos of it
-      (at least 10, 30+ recommended, similar framing/background).
-      The app saves them, fits + calibrates a model, and the product
-      then appears in the Category list for future inspections.
-    </p>
-    <label class="file-field">
-      <span>Product name</span>
-      <input type="text" id="input-custom-name" placeholder="e.g. Blue Widget"
-             maxlength="60">
-    </label>
-    <div class="upload-zone" id="custom-zone" role="button" tabindex="0"
-         aria-label="Upload good reference images">
-      <strong>Upload reference images</strong>
-      <span>Good examples only — click or drag &amp; drop</span>
-      <span class="upload-name" id="custom-name-count">No reference images selected</span>
-    </div>
-    <input type="file" id="input-custom-images" multiple
-           accept="image/png,image/jpeg,image/bmp" hidden>
-    <button type="button" id="btn-custom-create" class="inspect-btn" disabled>
-      Create product &amp; fit model
-    </button>
-    <p class="hint upload-status" id="custom-status" aria-live="polite"></p>
+    <details class="secondary">
+      <summary>Custom product</summary>
+      <div class="secondary-body">
+        <label class="file-field">
+          <span>Product name</span>
+          <input type="text" id="input-custom-name" placeholder="e.g. Blue Widget"
+                 maxlength="60">
+        </label>
+        <div class="upload-zone" id="custom-zone" role="button" tabindex="0"
+             aria-label="Upload good reference images">
+          <strong>Upload reference images</strong>
+          <span>Click or drag &amp; drop</span>
+          <span class="upload-name" id="custom-name-count">No reference images selected</span>
+        </div>
+        <input type="file" id="input-custom-images" multiple
+               accept="image/png,image/jpeg,image/bmp" hidden>
+        <button type="button" id="btn-custom-create" class="inspect-btn" disabled>
+          Create product &amp; fit model
+        </button>
+        <p class="hint upload-status" id="custom-status" aria-live="polite"></p>
+      </div>
+    </details>
 
-    <h2>Load prediction outputs</h2>
-    <p class="hint">
-      Or load existing <code>scripts/predict.py</code> outputs manually.
-      You can also drag &amp; drop all files onto the stage.
-    </p>
-    <label class="file-field">
-      <span>Original image (<code>original.png</code>)</span>
-      <input type="file" id="input-original" accept="image/*">
-    </label>
-    <label class="file-field">
-      <span>Overlay / heatmap image (<code>overlay.png</code> or <code>heatmap.png</code>)</span>
-      <input type="file" id="input-overlay" accept="image/*">
-    </label>
-    <label class="file-field">
-      <span>Result JSON (<code>result.json</code> / <code>demo.json</code>)</span>
-      <input type="file" id="input-result" accept="application/json,.json">
-    </label>
-
-    <h2>Display</h2>
-    <div class="button-row" role="group" aria-label="Image layer">
-      <button type="button" data-layer="overlay" class="layer-btn active">Overlay</button>
-      <button type="button" data-layer="original" class="layer-btn">Original</button>
-      <button type="button" data-layer="heatmap" class="layer-btn">Heatmap</button>
-    </div>
-    <label class="toggle">
-      <input type="checkbox" id="toggle-scan" checked>
-      <span>Scan animation</span>
-    </label>
-    <label class="toggle">
-      <input type="checkbox" id="toggle-tilt" checked>
-      <span>Tilt with mouse</span>
-    </label>
-    <label class="toggle">
-      <input type="checkbox" id="toggle-markers" checked>
-      <span>Peak &amp; bounding-box markers</span>
-    </label>
-    <p class="hint" id="status">No files loaded yet.</p>
+    <details class="secondary">
+      <summary>Load prediction outputs</summary>
+      <div class="secondary-body">
+        <label class="file-field">
+          <span>Original image (<code>original.png</code>)</span>
+          <input type="file" id="input-original" accept="image/*">
+        </label>
+        <label class="file-field">
+          <span>Overlay / heatmap (<code>overlay.png</code> or <code>heatmap.png</code>)</span>
+          <input type="file" id="input-overlay" accept="image/*">
+        </label>
+        <label class="file-field">
+          <span>Result JSON (<code>result.json</code> / <code>demo.json</code>)</span>
+          <input type="file" id="input-result" accept="application/json,.json">
+        </label>
+      </div>
+    </details>
   </section>
 
-  <section class="stage-wrap">
+  <!-- ============ Viewer ============ -->
+  <section class="stage-wrap panel viewer-panel" aria-label="Inspection viewer">
+    <div class="viewer-toolbar">
+      <div class="panel-head compact">
+        <span class="step-badge" aria-hidden="true">2</span>
+        <div>
+          <h2>Holographic viewer</h2>
+          <p class="panel-sub" id="status">No files loaded yet.</p>
+        </div>
+      </div>
+      <div class="viewer-controls">
+        <div class="segmented" role="group" aria-label="Image layer">
+          <button type="button" data-layer="overlay" class="layer-btn active">Overlay</button>
+          <button type="button" data-layer="original" class="layer-btn">Original</button>
+          <button type="button" data-layer="heatmap" class="layer-btn">Heatmap</button>
+        </div>
+        <div class="toggle-row">
+          <label class="toggle">
+            <input type="checkbox" id="toggle-scan" checked>
+            <span>Scan</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="toggle-tilt" checked>
+            <span>Tilt</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="toggle-markers" checked>
+            <span>Markers</span>
+          </label>
+        </div>
+      </div>
+    </div>
+
     <div class="stage" id="stage">
       <div class="holo-panel" id="holo-panel">
         <div class="image-frame" id="image-frame">
           <img id="img-original" alt="Original inspected product" hidden>
           <img id="img-overlay" alt="Anomaly heatmap overlay" hidden>
           <div class="placeholder" id="placeholder">
-            <p>Upload an image, or drop <code>original.png</code>,
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/>
+            </svg>
+            <p>Upload an image to inspect, or drop <code>original.png</code>,
                <code>overlay.png</code> and <code>result.json</code> here</p>
           </div>
           <div class="scanline" id="scanline" aria-hidden="true"></div>
@@ -202,60 +265,75 @@
       <div class="pedestal" aria-hidden="true"></div>
     </div>
 
-    <section class="panel batch-panel" id="batch-panel" hidden>
-      <h2>Batch results</h2>
+    <section class="batch-panel" id="batch-panel" hidden>
+      <h3 class="section-title">Batch results</h3>
       <div class="batch-grid" id="batch-grid"></div>
     </section>
   </section>
 
-  <section class="results panel">
-    <h2>Inspection result</h2>
-    <div class="decision" id="decision">—</div>
-    <dl class="metrics">
-      <div><dt>Category</dt><dd id="m-category">—</dd></div>
-      <div><dt>Variant</dt><dd id="m-variant">—</dd></div>
-      <div><dt>Anomaly score</dt><dd id="m-score">—</dd></div>
-      <div><dt>Threshold</dt><dd id="m-threshold">—</dd></div>
-      <div><dt>Pixel threshold</dt><dd id="m-pixel-threshold">—</dd></div>
-      <div><dt>Peak location</dt><dd id="m-peak">—</dd></div>
-      <div><dt>Bounding box</dt><dd id="m-bbox">—</dd></div>
-      <div><dt>Defect pixels</dt><dd id="m-pixels">—</dd></div>
-    </dl>
-    <div class="score-bar" aria-hidden="true">
-      <div class="score-fill" id="score-fill"></div>
-      <div class="threshold-mark" id="threshold-mark" hidden></div>
+  <!-- ============ Result ============ -->
+  <section class="results panel" aria-label="Inspection result">
+    <div class="panel-head">
+      <span class="step-badge" aria-hidden="true">3</span>
+      <div>
+        <h2>Inspection result</h2>
+      </div>
     </div>
-    <p class="hint">
-      Decision rule: <em>defective</em> when score &gt; threshold,
-      <em>good</em> when score &le; threshold, <em>unknown</em> when the
-      checkpoint has no calibrated threshold.
-    </p>
-    <h2>Download</h2>
-    <div class="button-row">
-      <a id="dl-result" class="layer-btn download-btn disabled" download>result.json</a>
-      <a id="dl-overlay" class="layer-btn download-btn disabled" download>overlay.png</a>
-      <a id="dl-report" class="layer-btn download-btn disabled" download>HTML report</a>
+
+    <div class="decision" id="decision">—</div>
+
+    <div class="score-block">
+      <div class="score-head">
+        <span>Anomaly score vs. threshold</span>
+      </div>
+      <div class="score-bar" aria-hidden="true">
+        <div class="score-fill" id="score-fill"></div>
+        <div class="threshold-mark" id="threshold-mark" hidden></div>
+      </div>
+      <div class="score-legend" aria-hidden="true">
+        <span>normal</span><span>threshold</span><span>anomalous</span>
+      </div>
+    </div>
+
+    <dl class="metrics">
+      <div class="metric"><dt>Anomaly score</dt><dd id="m-score">—</dd></div>
+      <div class="metric"><dt>Threshold</dt><dd id="m-threshold">—</dd></div>
+      <div class="metric"><dt>Category</dt><dd id="m-category">—</dd></div>
+      <div class="metric"><dt>Variant</dt><dd id="m-variant">—</dd></div>
+      <div class="metric"><dt>Pixel threshold</dt><dd id="m-pixel-threshold">—</dd></div>
+      <div class="metric"><dt>Defect pixels</dt><dd id="m-pixels">—</dd></div>
+      <div class="metric wide"><dt>Peak location</dt><dd id="m-peak">—</dd></div>
+      <div class="metric wide"><dt>Bounding box</dt><dd id="m-bbox">—</dd></div>
+    </dl>
+
+    <div class="divider" role="separator"></div>
+
+    <h3 class="section-title">Download</h3>
+    <div class="button-row downloads">
+      <a id="dl-result" class="btn download-btn disabled" download>result.json</a>
+      <a id="dl-overlay" class="btn download-btn disabled" download>overlay.png</a>
+      <a id="dl-report" class="btn download-btn disabled" download>HTML report</a>
     </div>
   </section>
 </main>
 
 <section class="panel wide-panel">
   <div class="wide-head">
-    <h2>Dataset samples</h2>
-    <button type="button" id="btn-samples" class="layer-btn wide-btn">
+    <div>
+      <h2>Dataset samples</h2>
+    </div>
+    <button type="button" id="btn-samples" class="btn wide-btn">
       Load samples for selected category
     </button>
   </div>
-  <p class="hint">
-    Test images from <code>data/mvtec_ad/&lt;category&gt;/test/</code>.
-    Click a sample to inspect it with the selected variant.
-  </p>
   <div id="samples"><span class="hint">No samples loaded yet.</span></div>
 </section>
 
 <section class="panel wide-panel">
   <div class="wide-head">
-    <h2>Inspection history</h2>
+    <div>
+      <h2>Inspection history</h2>
+    </div>
     <div class="history-actions">
       <select id="filter-decision" aria-label="Filter by decision">
         <option value="">All decisions</option>
@@ -266,17 +344,23 @@
       <select id="filter-category" aria-label="Filter by category">
         <option value="">All categories</option>
       </select>
-      <a class="layer-btn download-btn" href="/api/history.csv" download>Export CSV</a>
-      <button type="button" id="btn-history-refresh" class="layer-btn">Refresh</button>
+      <a class="btn download-btn" href="/api/history.csv" download>Export CSV</a>
+      <button type="button" id="btn-history-refresh" class="btn">Refresh</button>
     </div>
   </div>
   <div class="history-wrap">
     <table class="history-table">
       <thead>
         <tr>
-          <th></th><th>Time</th><th>Image</th><th>Category</th>
-          <th>Variant</th><th>Score</th><th>Threshold</th>
-          <th>Decision</th><th></th>
+          <th scope="col"><span class="sr-only">Thumbnail</span></th>
+          <th scope="col">Time</th>
+          <th scope="col">Image</th>
+          <th scope="col">Category</th>
+          <th scope="col">Variant</th>
+          <th scope="col">Score</th>
+          <th scope="col">Threshold</th>
+          <th scope="col">Decision</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody id="history-body">
@@ -288,10 +372,8 @@
 
 <footer class="footer">
   <p>
-    PatchCore anomaly detection on MVTec AD · heatmap colors run from blue
-    (normal) to red (most anomalous) · markers use the normalized
-    coordinates exported in <code>result.json</code> · history is stored
-    locally in <code>outputs/app_history.json</code>.
+    <strong>Smart Holographic Inspection</strong> · ELE 261 ·
+    PatchCore on MVTec AD · Runs locally on this machine
   </p>
 </footer>
 
