@@ -3,26 +3,146 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Smart Holographic Inspection Viewer — Automated Defect Detection</title>
+<title>Smart Holographic Inspection App — Automated Defect Detection</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="topbar">
   <div>
-    <h1>Smart Holographic Inspection Viewer</h1>
+    <h1>Smart Holographic Inspection App</h1>
     <p class="subtitle">Automated Defect Detection in Industrial Products · ELE 261</p>
   </div>
   <p class="disclaimer">
     Visualization layer only: this page renders PatchCore results in a
     holographic style. It is <strong>not</strong> physical holography hardware.
+    Everything runs locally on this machine.
   </p>
 </header>
 
+<section class="dashboard" aria-label="Inspection dashboard">
+  <div class="dash-card"><span class="dash-value" id="dash-total">0</span><span class="dash-label">Inspections</span></div>
+  <div class="dash-card good"><span class="dash-value" id="dash-good">0</span><span class="dash-label">Good</span></div>
+  <div class="dash-card bad"><span class="dash-value" id="dash-defective">0</span><span class="dash-label">Defective</span></div>
+  <div class="dash-card"><span class="dash-value" id="dash-rate">—</span><span class="dash-label">Defective rate</span></div>
+  <div class="dash-card"><span class="dash-value" id="dash-avg">—</span><span class="dash-label">Average score</span></div>
+  <div class="dash-card dash-categories">
+    <span class="dash-label">Inspections per category</span>
+    <div id="dash-per-category" class="category-bars"><span class="hint">No inspections yet.</span></div>
+  </div>
+</section>
+
 <main class="layout">
   <section class="controls panel">
+    <h2>Upload &amp; inspect</h2>
+    <p class="hint">
+      Upload one image or a batch, or capture from the camera. The first
+      inspection of a category/variant fits its model and can take a few
+      minutes; later inspections reuse it.
+    </p>
+    <p class="hint accuracy-note">
+      Any JPG/PNG can be inspected with a chosen category model. Accuracy
+      is best when the product, framing, and background resemble that
+      category's training images — for a different product, create a
+      Custom Product below from good reference photos of it.
+    </p>
+    <div class="upload-zone" id="upload-zone" role="button" tabindex="0"
+         aria-label="Upload images to inspect">
+      <strong>Upload image(s)</strong>
+      <span>Click here or drag &amp; drop (batch supported)</span>
+      <span class="upload-name" id="upload-name">No image selected</span>
+    </div>
+    <input type="file" id="input-upload" multiple
+           accept="image/png,image/jpeg,image/bmp,image/webp" hidden>
+    <div class="button-row">
+      <button type="button" id="btn-camera" class="layer-btn">📷 Camera</button>
+      <button type="button" id="btn-snapshot" class="layer-btn" disabled>Snapshot</button>
+      <button type="button" id="btn-camera-stop" class="layer-btn" disabled>Stop</button>
+    </div>
+    <video id="camera-video" class="camera-video" autoplay playsinline muted hidden></video>
+    <canvas id="camera-canvas" hidden></canvas>
+
+    <label class="file-field">
+      <span>Category</span>
+      <select id="select-category">
+        <option value="bottle" selected>bottle</option>
+        <option value="cable">cable</option>
+        <option value="capsule">capsule</option>
+        <option value="carpet">carpet</option>
+        <option value="grid">grid</option>
+        <option value="hazelnut">hazelnut</option>
+        <option value="leather">leather</option>
+        <option value="metal_nut">metal_nut</option>
+        <option value="pill">pill</option>
+        <option value="screw">screw</option>
+        <option value="tile">tile</option>
+        <option value="toothbrush">toothbrush</option>
+        <option value="transistor">transistor</option>
+        <option value="wood">wood</option>
+        <option value="zipper">zipper</option>
+      </select>
+    </label>
+    <label class="file-field">
+      <span>Variant</span>
+      <select id="select-variant">
+        <option value="A_baseline">A_baseline (224, raw)</option>
+        <option value="B_enhance">B_enhance (224, CLAHE+USM)</option>
+        <option value="C_highres" selected>C_highres (336, raw) ★ best</option>
+        <option value="D_proposed">D_proposed (336, CLAHE+USM)</option>
+      </select>
+    </label>
+    <label class="file-field">
+      <span>Pixel threshold (optional)</span>
+      <input type="number" id="input-pixel-threshold" min="0" step="0.01"
+             placeholder="Default: image threshold">
+    </label>
+    <button type="button" id="btn-inspect" class="inspect-btn" disabled>
+      Inspect image
+    </button>
+    <div class="job-box" id="job-box" hidden>
+      <div class="job-head">
+        <span id="job-status">Queued...</span>
+        <span id="job-spinner" class="spinner" aria-hidden="true"></span>
+      </div>
+      <pre class="job-log" id="job-log"></pre>
+    </div>
+    <p class="hint upload-status" id="upload-status" aria-live="polite"></p>
+    <p class="upload-error" id="upload-error" role="alert" hidden></p>
+
+    <h2>Model</h2>
+    <div class="model-status" id="model-status">Checking checkpoint...</div>
+    <div class="button-row">
+      <button type="button" id="btn-fit" class="layer-btn">Fit model</button>
+      <button type="button" id="btn-refit" class="layer-btn">Refit</button>
+    </div>
+
+    <h2>Custom product</h2>
+    <p class="hint">
+      Name a new product and upload good/reference photos of it
+      (at least 10, 30+ recommended, similar framing/background).
+      The app saves them, fits + calibrates a model, and the product
+      then appears in the Category list for future inspections.
+    </p>
+    <label class="file-field">
+      <span>Product name</span>
+      <input type="text" id="input-custom-name" placeholder="e.g. Blue Widget"
+             maxlength="60">
+    </label>
+    <div class="upload-zone" id="custom-zone" role="button" tabindex="0"
+         aria-label="Upload good reference images">
+      <strong>Upload reference images</strong>
+      <span>Good examples only — click or drag &amp; drop</span>
+      <span class="upload-name" id="custom-name-count">No reference images selected</span>
+    </div>
+    <input type="file" id="input-custom-images" multiple
+           accept="image/png,image/jpeg,image/bmp" hidden>
+    <button type="button" id="btn-custom-create" class="inspect-btn" disabled>
+      Create product &amp; fit model
+    </button>
+    <p class="hint upload-status" id="custom-status" aria-live="polite"></p>
+
     <h2>Load prediction outputs</h2>
     <p class="hint">
-      Run <code>scripts/predict.py</code> first, then load its outputs here.
+      Or load existing <code>scripts/predict.py</code> outputs manually.
       You can also drag &amp; drop all files onto the stage.
     </p>
     <label class="file-field">
@@ -66,8 +186,8 @@
           <img id="img-original" alt="Original inspected product" hidden>
           <img id="img-overlay" alt="Anomaly heatmap overlay" hidden>
           <div class="placeholder" id="placeholder">
-            <p>Drop <code>original.png</code>, <code>overlay.png</code> and
-               <code>result.json</code> here</p>
+            <p>Upload an image, or drop <code>original.png</code>,
+               <code>overlay.png</code> and <code>result.json</code> here</p>
           </div>
           <div class="scanline" id="scanline" aria-hidden="true"></div>
           <div class="bbox" id="bbox" hidden></div>
@@ -81,6 +201,11 @@
       </div>
       <div class="pedestal" aria-hidden="true"></div>
     </div>
+
+    <section class="panel batch-panel" id="batch-panel" hidden>
+      <h2>Batch results</h2>
+      <div class="batch-grid" id="batch-grid"></div>
+    </section>
   </section>
 
   <section class="results panel">
@@ -105,14 +230,68 @@
       <em>good</em> when score &le; threshold, <em>unknown</em> when the
       checkpoint has no calibrated threshold.
     </p>
+    <h2>Download</h2>
+    <div class="button-row">
+      <a id="dl-result" class="layer-btn download-btn disabled" download>result.json</a>
+      <a id="dl-overlay" class="layer-btn download-btn disabled" download>overlay.png</a>
+      <a id="dl-report" class="layer-btn download-btn disabled" download>HTML report</a>
+    </div>
   </section>
 </main>
+
+<section class="panel wide-panel">
+  <div class="wide-head">
+    <h2>Dataset samples</h2>
+    <button type="button" id="btn-samples" class="layer-btn wide-btn">
+      Load samples for selected category
+    </button>
+  </div>
+  <p class="hint">
+    Test images from <code>data/mvtec_ad/&lt;category&gt;/test/</code>.
+    Click a sample to inspect it with the selected variant.
+  </p>
+  <div id="samples"><span class="hint">No samples loaded yet.</span></div>
+</section>
+
+<section class="panel wide-panel">
+  <div class="wide-head">
+    <h2>Inspection history</h2>
+    <div class="history-actions">
+      <select id="filter-decision" aria-label="Filter by decision">
+        <option value="">All decisions</option>
+        <option value="good">Good</option>
+        <option value="defective">Defective</option>
+        <option value="unknown">Unknown</option>
+      </select>
+      <select id="filter-category" aria-label="Filter by category">
+        <option value="">All categories</option>
+      </select>
+      <a class="layer-btn download-btn" href="/api/history.csv" download>Export CSV</a>
+      <button type="button" id="btn-history-refresh" class="layer-btn">Refresh</button>
+    </div>
+  </div>
+  <div class="history-wrap">
+    <table class="history-table">
+      <thead>
+        <tr>
+          <th></th><th>Time</th><th>Image</th><th>Category</th>
+          <th>Variant</th><th>Score</th><th>Threshold</th>
+          <th>Decision</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="history-body">
+        <tr><td colspan="9" class="hint">No inspections recorded yet.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
 
 <footer class="footer">
   <p>
     PatchCore anomaly detection on MVTec AD · heatmap colors run from blue
     (normal) to red (most anomalous) · markers use the normalized
-    coordinates exported in <code>result.json</code>.
+    coordinates exported in <code>result.json</code> · history is stored
+    locally in <code>outputs/app_history.json</code>.
   </p>
 </footer>
 

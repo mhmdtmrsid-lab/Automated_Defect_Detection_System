@@ -1,4 +1,4 @@
-# Smart Holographic Inspection Viewer
+# Smart Holographic Inspection App
 
 A self-contained static web page (`index.html` + `styles.css` + `app.js`,
 no external assets, fonts, or CDNs) that presents PatchCore defect-detection
@@ -12,7 +12,55 @@ tilting panel with a scan animation, peak marker, and bounding box.
 > are displayed as an interactive holographic-style panel an operator can
 > inspect from different angles.
 
-## Exact usage
+## One-click usage (recommended)
+
+After the one-time environment setup in the project README and placing
+MVTec AD under `data/mvtec_ad/`, **double-click `run_demo.bat`** in the
+project root. That is all you need for everyday runs:
+
+- **First run:** fits + calibrates the default `bottle` / `C_highres`
+  checkpoint (a few minutes), predicts the default defective bottle image,
+  copies the outputs into `demo/sample/`, starts a local server, and opens
+  this viewer in your browser with the result already loaded
+  (`http://localhost:8000/demo/?sample=1`).
+- **Later runs:** the existing checkpoint is reused, so it goes straight to
+  prediction and opens the viewer.
+- Press **Ctrl+C** in the demo window to stop the server.
+
+In the browser app you can:
+
+- **Upload & inspect** any JPG/PNG/BMP/WebP image — single or batch
+  (up to 20) — or capture a camera snapshot, choosing any of the 15
+  MVTec AD categories and any ablation variant. Accuracy is best when
+  the product, framing, and background resemble that category's
+  training images.
+- **Custom Product mode:** name a new product and upload good/reference
+  photos of it (at least 10, 30+ recommended). They are saved under
+  `data/custom/<name>/train/good/`, a checkpoint is fitted + calibrated,
+  and the product appears in the Category list for future inspections.
+- **Model management:** checkpoint status (threshold, fingerprint,
+  memory-bank shape) with Fit/Refit buttons. Fitting/prediction run as
+  background jobs with live status and log tail; a category/variant is
+  auto-fitted on first inspection.
+- **Dataset samples:** browse test images per category/defect type and
+  inspect one with a click.
+- **History & dashboard:** every inspection is recorded in
+  `outputs/app_history.json` (uploads in `outputs/uploads/`, outputs in
+  `outputs/predictions/`), with filters, click-to-reload, delete, CSV
+  export, and dashboard cards (totals, good/defective, defective rate,
+  average score, per-category bars).
+- **Reports:** download `result.json`, `overlay.png`, or a
+  self-contained HTML inspection report.
+
+The server binds to `127.0.0.1` only — uploads and history never leave
+this machine. Stop it with **Ctrl+C** in the demo window (or close the
+window).
+
+Launcher options: `--category`, `--variant`, `--image`, `--checkpoint`,
+`--port`, `--refit`, `--no-open`, `--no-serve`. From a terminal on any
+OS the equivalent is `python scripts/run_demo.py`.
+
+## Manual usage
 
 1. Fit a checkpoint (once per category/variant), with threshold calibration:
 

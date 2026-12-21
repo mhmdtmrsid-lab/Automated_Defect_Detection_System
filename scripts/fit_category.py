@@ -48,8 +48,16 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--config", default="configs/config.yaml",
                         help="Path to config YAML (default: configs/config.yaml).")
-    parser.add_argument("--category", required=True, choices=list(MVTEC_CATEGORIES),
-                        help="MVTec AD category to fit.")
+    parser.add_argument("--category", required=True,
+                        help="MVTec AD category to fit, or custom product slug "
+                             "with --custom.")
+    parser.add_argument("--custom", action="store_true",
+                        help="Fit a custom product from "
+                             "<data-dir>/<category>/train/good reference "
+                             "images (default data-dir: data/custom).")
+    parser.add_argument("--data-dir", default=None,
+                        help="Dataset root override (default: config "
+                             "paths.data_dir, or data/custom with --custom).")
     parser.add_argument("--variant", default="C_highres",
                         help="Ablation variant from the config (default: C_highres, "
                              "the best recorded variant).")
@@ -117,8 +125,37 @@ def main() -> None:
     set_seed(seed)
 
     variant_cfg = get_variant_config(cfg, args.variant)
-    data_dir = Path(cfg["paths"]["data_dir"])
-    validate_dataset(data_dir, categories=[args.category])
+    if args.custom:
+        import re
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", args.category):
+            raise SystemExit(
+                "--custom category must be a slug: lowercase letters, "
+                "digits, underscores or hyphens."
+            )
+        data_dir = Path(args.data_dir) if args.data_dir else PROJECT_ROOT / "data" / "custom"
+        if not data_dir.is_absolute():
+            data_dir = PROJECT_ROOT / data_dir
+        reference_dir = data_dir / args.category / "train" / "good"
+        reference_images = [
+            path for path in reference_dir.iterdir()
+            if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".bmp"}
+        ] if reference_dir.is_dir() else []
+        if len(reference_images) < 10:
+            raise SystemExit(
+                f"Custom product '{args.category}' needs at least 10 good "
+                f"reference images in {reference_dir} "
+                f"(found {len(reference_images)}); 30+ recommended."
+            )
+    else:
+        if args.category not in MVTEC_CATEGORIES:
+            raise SystemExit(
+                f"Unknown MVTec AD category: {args.category!r} "
+                "(use --custom for a custom product)"
+            )
+        data_dir = Path(args.data_dir) if args.data_dir else Path(cfg["paths"]["data_dir"])
+        if not data_dir.is_absolute():
+            data_dir = PROJECT_ROOT / data_dir
+        validate_dataset(data_dir, categories=[args.category])
 
     transform = build_image_transform(cfg, variant_cfg)
     train_dataset = MVTecDataset(
