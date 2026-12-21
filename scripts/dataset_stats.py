@@ -3,6 +3,7 @@
 Saves `outputs/results/dataset_stats.csv` and prints a summary table.
 """
 
+import argparse
 import sys
 from pathlib import Path
 from typing import Dict, List
@@ -15,9 +16,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.data.mvtec import IMAGE_EXTENSIONS, get_category_type, list_categories
+from src.data.mvtec import IMAGE_EXTENSIONS, get_category_type
 from src.utils.config import load_config
+from src.utils.results import write_csv_atomic
 from src.utils.seed import set_seed
+from src.utils.validation import validate_dataset
 
 
 def _list_images(directory: Path) -> List[Path]:
@@ -72,25 +75,32 @@ def compute_category_stats(data_dir: Path, category: str) -> Dict[str, object]:
         "test_defective": len(test_defect_paths),
         "num_defect_types": len(defect_dirs),
         "resolution": resolution_str,
-        "mean_defect_area_pct": round(mean_defect_pct, 3),
+        "mean_defect_area_pct": mean_defect_pct,
     }
 
 
 def main() -> None:
     """Load config, compute statistics across all categories, and export CSV."""
-    cfg = load_config("configs/config.yaml")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default="configs/config.yaml")
+    parser.add_argument("--categories", nargs="+", default=None,
+                        help="Categories to summarize (default: all 15).")
+    args = parser.parse_args()
+    cfg = load_config(args.config)
     set_seed(int(cfg.get("seed", 42)))
 
     data_dir = Path(cfg["paths"]["data_dir"])
     results_dir = Path(cfg["paths"]["results_dir"])
     results_dir.mkdir(parents=True, exist_ok=True)
 
-    categories = list_categories(data_dir)
+    categories = validate_dataset(
+        data_dir, categories=args.categories,
+        require_all=args.categories is None)
     rows = [compute_category_stats(data_dir, cat) for cat in categories]
     df = pd.DataFrame(rows)
 
     output_csv = results_dir / "dataset_stats.csv"
-    df.to_csv(output_csv, index=False)
+    write_csv_atomic(output_csv, df.to_dict("records"))
 
     print("=== MVTec AD Dataset Summary ===")
     print(df.to_string(index=False))

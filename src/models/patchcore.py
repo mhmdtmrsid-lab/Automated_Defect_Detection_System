@@ -5,6 +5,7 @@ Reference:
     CVPR 2022.
 """
 
+from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
@@ -80,7 +81,17 @@ def center_crop_tensor(tensor: torch.Tensor, crop_size: int) -> torch.Tensor:
 
 
 class _FeatureExtractor(nn.Module):
-    """Frozen WideResNet-50 backbone returning intermediate layer feature maps."""
+    """Frozen WideResNet-50 backbone returning intermediate layer feature maps.
+
+    Only the stages up to the deepest requested layer are kept and executed:
+    with the default ``layer2`` + ``layer3`` request, ``layer4``, ``avgpool``
+    and ``fc`` are dropped entirely instead of being run and discarded.
+    Feature outputs are identical to running the full backbone, because the
+    kept stages are the backbone's own modules executed in the same order.
+    """
+
+    _STEM_STAGES = ("conv1", "bn1", "relu", "maxpool")
+    _LAYER_STAGES = ("layer1", "layer2", "layer3", "layer4")
 
     def __init__(
         self,
@@ -88,33 +99,43 @@ class _FeatureExtractor(nn.Module):
         pretrained: bool = True,
     ) -> None:
         super().__init__()
+        requested = tuple(dict.fromkeys(layers))  # dedupe, keep order
+        if not requested:
+            raise ValueError("At least one backbone layer must be requested.")
+        unknown = [name for name in requested if name not in self._LAYER_STAGES]
+        if unknown:
+            raise ValueError(
+                f"Unsupported backbone layer(s) {unknown}; "
+                f"choose from {list(self._LAYER_STAGES)}."
+            )
+        self.layers = requested
+
         weights = Wide_ResNet50_2_Weights.IMAGENET1K_V1 if pretrained else None
         backbone = wide_resnet50_2(weights=weights)
         backbone.eval()
         for param in backbone.parameters():
             param.requires_grad_(False)
 
-        self.backbone = backbone
-        self.layers = tuple(layers)
-        self._features: Dict[str, torch.Tensor] = {}
-
-        modules = dict(self.backbone.named_children())
-        for layer_name in self.layers:
-            if layer_name not in modules:
-                raise ValueError(f"Layer {layer_name!r} not found in WideResNet-50.")
-            modules[layer_name].register_forward_hook(self._make_hook(layer_name))
-
-    def _make_hook(self, name: str) -> Callable:
-        def hook(_module: nn.Module, _inp: Tuple[torch.Tensor, ...], out: torch.Tensor) -> None:
-            self._features[name] = out
-
-        return hook
+        deepest = max(self._LAYER_STAGES.index(name) for name in requested)
+        stage_names = list(self._STEM_STAGES) + list(
+            self._LAYER_STAGES[: deepest + 1]
+        )
+        # Move only the needed stages out of the backbone; the rest
+        # (deeper layers, avgpool, fc) is discarded with `backbone`.
+        self.stages = nn.ModuleDict(
+            {name: getattr(backbone, name) for name in stage_names}
+        )
+        self.stage_names = tuple(stage_names)
+        del backbone
 
     @torch.no_grad()
     def forward(self, x: torch.Tensor) -> List[torch.Tensor]:
-        self._features.clear()
-        _ = self.backbone(x)
-        return [self._features[name] for name in self.layers]
+        features: Dict[str, torch.Tensor] = {}
+        for name in self.stage_names:
+            x = self.stages[name](x)
+            if name in self.layers:
+                features[name] = x
+        return [features[name] for name in self.layers]
 
 
 class PatchCore:
@@ -150,6 +171,18 @@ class PatchCore:
                 before the backbone. Defaults to ``DefaultPatchCorePreprocess()``.
             device: Compute device; defaults to CUDA if available else CPU.
         """
+        if int(neighborhood_kernel) <= 0:
+            raise ValueError("neighborhood_kernel must be positive")
+        if int(target_embed_dim) <= 0:
+            raise ValueError("target_embed_dim must be positive")
+        if not (0.0 < float(coreset_ratio) <= 1.0):
+            raise ValueError("coreset_ratio must be in (0, 1]")
+        if int(proj_dim) <= 0:
+            raise ValueError("proj_dim must be positive")
+        if int(chunk_size) <= 0:
+            raise ValueError("chunk_size must be positive")
+        if float(gaussian_sigma) < 0:
+            raise ValueError("gaussian_sigma must be non-negative")
         self.device = torch.device(
             device if device is not None else ("cuda" if torch.cuda.is_available() else "cpu")
         )
@@ -160,6 +193,8 @@ class PatchCore:
         self.chunk_size = int(chunk_size)
         self.gaussian_sigma = float(gaussian_sigma)
         self.seed = int(seed)
+        self.backbone_layers = tuple(backbone_layers)
+        self.pretrained = bool(pretrained)
 
         self.preprocess = (
             preprocess if preprocess is not None else DefaultPatchCorePreprocess()
@@ -276,6 +311,67 @@ class PatchCore:
         full_bank = torch.cat(all_embeddings, dim=0)
         self.memory_bank = self._greedy_coreset_subsample(full_bank)
         return self
+
+    def checkpoint_metadata(
+        self,
+        *,
+        category: str,
+        variant: str,
+        threshold: Optional[float] = None,
+        calibration: Optional[Dict] = None,
+        fingerprint: Optional[str] = None,
+        preprocessing: Optional[Dict] = None,
+    ) -> Dict:
+        """Metadata describing this fitted model (see checkpoint module)."""
+        resize_size = getattr(self.preprocess, "resize_size", None)
+        crop_size = getattr(self.preprocess, "crop_size", None)
+        merged_preprocessing = {
+            "resize_size": resize_size,
+            "crop_size": crop_size,
+            "use_clahe": False,
+            "use_unsharp": False,
+        }
+        if preprocessing:
+            merged_preprocessing.update(preprocessing)
+        return {
+            "category": category,
+            "variant": variant,
+            "seed": self.seed,
+            "threshold": None if threshold is None else float(threshold),
+            "calibration": calibration,
+            "fingerprint": fingerprint,
+            "model": {
+                "name": "patchcore",
+                "backbone": "wide_resnet50_2",
+                "pretrained": self.pretrained,
+                "layers": list(self.backbone_layers),
+                "neighborhood_kernel": self.neighborhood_kernel,
+                "target_embed_dim": self.target_embed_dim,
+                "coreset_ratio": self.coreset_ratio,
+                "proj_dim": self.proj_dim,
+                "chunk_size": self.chunk_size,
+                "gaussian_sigma": self.gaussian_sigma,
+            },
+            "preprocessing": merged_preprocessing,
+        }
+
+    def save_checkpoint(self, directory: Union[str, Path], **metadata_kwargs) -> Dict:
+        """Save memory bank + metadata.json (no pickle) to ``directory``.
+
+        Keyword arguments are forwarded to :meth:`checkpoint_metadata`
+        (``category`` and ``variant`` are required). Returns the metadata
+        dict that was written.
+        """
+        from src.models.checkpoint import save_checkpoint
+
+        if self.memory_bank is None:
+            raise RuntimeError("PatchCore must be fitted with fit() before save_checkpoint().")
+        metadata = self.checkpoint_metadata(**metadata_kwargs)
+        return save_checkpoint(
+            directory,
+            self.memory_bank.detach().cpu().numpy(),
+            metadata,
+        )
 
     @torch.no_grad()
     def predict(

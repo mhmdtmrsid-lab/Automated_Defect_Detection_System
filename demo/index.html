@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Holographic Inspection Viewer — Automated Defect Detection</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>Smart Holographic Inspection Viewer</h1>
+    <p class="subtitle">Automated Defect Detection in Industrial Products · ELE 261</p>
+  </div>
+  <p class="disclaimer">
+    Visualization layer only: this page renders PatchCore results in a
+    holographic style. It is <strong>not</strong> physical holography hardware.
+  </p>
+</header>
+
+<main class="layout">
+  <section class="controls panel">
+    <h2>Load prediction outputs</h2>
+    <p class="hint">
+      Run <code>scripts/predict.py</code> first, then load its outputs here.
+      You can also drag &amp; drop all files onto the stage.
+    </p>
+    <label class="file-field">
+      <span>Original image (<code>original.png</code>)</span>
+      <input type="file" id="input-original" accept="image/*">
+    </label>
+    <label class="file-field">
+      <span>Overlay / heatmap image (<code>overlay.png</code> or <code>heatmap.png</code>)</span>
+      <input type="file" id="input-overlay" accept="image/*">
+    </label>
+    <label class="file-field">
+      <span>Result JSON (<code>result.json</code> / <code>demo.json</code>)</span>
+      <input type="file" id="input-result" accept="application/json,.json">
+    </label>
+
+    <h2>Display</h2>
+    <div class="button-row" role="group" aria-label="Image layer">
+      <button type="button" data-layer="overlay" class="layer-btn active">Overlay</button>
+      <button type="button" data-layer="original" class="layer-btn">Original</button>
+      <button type="button" data-layer="heatmap" class="layer-btn">Heatmap</button>
+    </div>
+    <label class="toggle">
+      <input type="checkbox" id="toggle-scan" checked>
+      <span>Scan animation</span>
+    </label>
+    <label class="toggle">
+      <input type="checkbox" id="toggle-tilt" checked>
+      <span>Tilt with mouse</span>
+    </label>
+    <label class="toggle">
+      <input type="checkbox" id="toggle-markers" checked>
+      <span>Peak &amp; bounding-box markers</span>
+    </label>
+    <p class="hint" id="status">No files loaded yet.</p>
+  </section>
+
+  <section class="stage-wrap">
+    <div class="stage" id="stage">
+      <div class="holo-panel" id="holo-panel">
+        <div class="image-frame" id="image-frame">
+          <img id="img-original" alt="Original inspected product" hidden>
+          <img id="img-overlay" alt="Anomaly heatmap overlay" hidden>
+          <div class="placeholder" id="placeholder">
+            <p>Drop <code>original.png</code>, <code>overlay.png</code> and
+               <code>result.json</code> here</p>
+          </div>
+          <div class="scanline" id="scanline" aria-hidden="true"></div>
+          <div class="bbox" id="bbox" hidden></div>
+          <div class="peak" id="peak" hidden><span class="peak-label">peak</span></div>
+        </div>
+        <div class="panel-footer">
+          <span id="footer-category">category: —</span>
+          <span id="footer-variant">variant: —</span>
+          <span id="footer-image">image: —</span>
+        </div>
+      </div>
+      <div class="pedestal" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <section class="results panel">
+    <h2>Inspection result</h2>
+    <div class="decision" id="decision">—</div>
+    <dl class="metrics">
+      <div><dt>Category</dt><dd id="m-category">—</dd></div>
+      <div><dt>Variant</dt><dd id="m-variant">—</dd></div>
+      <div><dt>Anomaly score</dt><dd id="m-score">—</dd></div>
+      <div><dt>Threshold</dt><dd id="m-threshold">—</dd></div>
+      <div><dt>Pixel threshold</dt><dd id="m-pixel-threshold">—</dd></div>
+      <div><dt>Peak location</dt><dd id="m-peak">—</dd></div>
+      <div><dt>Bounding box</dt><dd id="m-bbox">—</dd></div>
+      <div><dt>Defect pixels</dt><dd id="m-pixels">—</dd></div>
+    </dl>
+    <div class="score-bar" aria-hidden="true">
+      <div class="score-fill" id="score-fill"></div>
+      <div class="threshold-mark" id="threshold-mark" hidden></div>
+    </div>
+    <p class="hint">
+      Decision rule: <em>defective</em> when score &gt; threshold,
+      <em>good</em> when score &le; threshold, <em>unknown</em> when the
+      checkpoint has no calibrated threshold.
+    </p>
+  </section>
+</main>
+
+<footer class="footer">
+  <p>
+    PatchCore anomaly detection on MVTec AD · heatmap colors run from blue
+    (normal) to red (most anomalous) · markers use the normalized
+    coordinates exported in <code>result.json</code>.
+  </p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 """Generate multi-seed summaries, statistical tests, LaTeX tables, and paper figures."""
 
+import argparse
 import sys
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -16,6 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.data.mvtec import MVTEC_CATEGORIES, MVTecDataset
 from src.utils.config import load_config
+from src.utils.results import write_csv_atomic
 
 # Okabe-Ito colorblind-friendly palette
 PALETTE = {
@@ -66,18 +68,18 @@ def compute_multiseed_summary(df_seeds: pd.DataFrame) -> pd.DataFrame:
                     "scope": scope_name,
                     "variant": variant,
                     "n_seeds": int(per_seed.shape[0]),
-                    "image_auroc_mean": round(float(per_seed["image_auroc"].mean()), 4),
-                    "image_auroc_std": round(float(per_seed["image_auroc"].std(ddof=1)), 4),
-                    "delta_image_auroc_mean": round(float(d_per_seed["image_auroc"].mean()), 4),
-                    "pixel_auroc_mean": round(float(per_seed["pixel_auroc"].mean()), 4),
-                    "pixel_auroc_std": round(float(per_seed["pixel_auroc"].std(ddof=1)), 4),
-                    "delta_pixel_auroc_mean": round(float(d_per_seed["pixel_auroc"].mean()), 4),
-                    "pro_mean": round(float(per_seed["pro"].mean()), 4),
-                    "pro_std": round(float(per_seed["pro"].std(ddof=1)), 4),
-                    "delta_pro_mean": round(float(d_per_seed["pro"].mean()), 4),
-                    "fit_time_s_mean": round(float(per_seed["fit_time_s"].mean()), 2),
-                    "infer_ms_per_img_mean": round(float(per_seed["infer_ms_per_img"].mean()), 2),
-                    "max_peak_gpu_mb": round(float(v_sub["peak_gpu_mb"].max()), 1),
+                    "image_auroc_mean": float(per_seed["image_auroc"].mean()),
+                    "image_auroc_std": float(per_seed["image_auroc"].std(ddof=1)),
+                    "delta_image_auroc_mean": float(d_per_seed["image_auroc"].mean()),
+                    "pixel_auroc_mean": float(per_seed["pixel_auroc"].mean()),
+                    "pixel_auroc_std": float(per_seed["pixel_auroc"].std(ddof=1)),
+                    "delta_pixel_auroc_mean": float(d_per_seed["pixel_auroc"].mean()),
+                    "pro_mean": float(per_seed["pro"].mean()),
+                    "pro_std": float(per_seed["pro"].std(ddof=1)),
+                    "delta_pro_mean": float(d_per_seed["pro"].mean()),
+                    "fit_time_s_mean": float(per_seed["fit_time_s"].mean()),
+                    "infer_ms_per_img_mean": float(per_seed["infer_ms_per_img"].mean()),
+                    "max_peak_gpu_mb": float(v_sub["peak_gpu_mb"].max()),
                 }
             )
     return pd.DataFrame(rows)
@@ -97,15 +99,15 @@ def compute_per_category_multiseed(df_seeds: pd.DataFrame) -> pd.DataFrame:
                     "category": cat,
                     "type": str(sub["type"].iloc[0]),
                     "variant": variant,
-                    "image_auroc_mean": round(float(sub["image_auroc"].mean()), 4),
-                    "image_auroc_std": round(float(sub["image_auroc"].std(ddof=1)), 4),
-                    "pixel_auroc_mean": round(float(sub["pixel_auroc"].mean()), 4),
-                    "pixel_auroc_std": round(float(sub["pixel_auroc"].std(ddof=1)), 4),
-                    "pro_mean": round(float(sub["pro"].mean()), 4),
-                    "pro_std": round(float(sub["pro"].std(ddof=1)), 4),
-                    "fit_time_s_mean": round(float(sub["fit_time_s"].mean()), 2),
-                    "infer_ms_per_img_mean": round(float(sub["infer_ms_per_img"].mean()), 2),
-                    "max_peak_gpu_mb": round(float(sub["peak_gpu_mb"].max()), 1),
+                    "image_auroc_mean": float(sub["image_auroc"].mean()),
+                    "image_auroc_std": float(sub["image_auroc"].std(ddof=1)),
+                    "pixel_auroc_mean": float(sub["pixel_auroc"].mean()),
+                    "pixel_auroc_std": float(sub["pixel_auroc"].std(ddof=1)),
+                    "pro_mean": float(sub["pro"].mean()),
+                    "pro_std": float(sub["pro"].std(ddof=1)),
+                    "fit_time_s_mean": float(sub["fit_time_s"].mean()),
+                    "infer_ms_per_img_mean": float(sub["infer_ms_per_img"].mean()),
+                    "max_peak_gpu_mb": float(sub["peak_gpu_mb"].max()),
                 }
             )
     return pd.DataFrame(rows)
@@ -142,11 +144,11 @@ def run_statistical_tests(cat_ms: pd.DataFrame) -> pd.DataFrame:
                     "n_improved": n_imp,
                     "n_degraded": n_deg,
                     "n_tied": n_tie,
-                    "mean_diff": round(mean_diff, 4),
-                    "median_diff": round(median_diff, 4),
-                    "mean_seed_std": round(mean_seed_std, 4),
-                    "wilcoxon_stat": round(stat, 3),
-                    "p_value": round(p_val, 6),
+                    "mean_diff": mean_diff,
+                    "median_diff": median_diff,
+                    "mean_seed_std": mean_seed_std,
+                    "wilcoxon_stat": stat,
+                    "p_value": p_val,
                 }
             )
     return pd.DataFrame(rows)
@@ -560,26 +562,29 @@ def write_captions(failure_details: List[Tuple[str, str, int, float]], out_path:
 
 def main() -> None:
     """Run full multi-seed statistical analysis, table export, and paper figure generation."""
-    cfg = load_config("configs/config.yaml")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default="configs/config.yaml")
+    args = parser.parse_args()
+    cfg = load_config(args.config)
     results_dir = Path(cfg["paths"]["results_dir"])
-    tables_dir = Path("docs/paper_tables")
-    paper_fig_dir = Path("outputs/figures/paper")
+    tables_dir = PROJECT_ROOT / "docs" / "paper_tables"
+    paper_fig_dir = Path(cfg["paths"]["figures_dir"]) / "paper"
 
     df_seeds = pd.read_csv(results_dir / "ablation_all_seeds.csv")
     ablation_single = pd.read_csv(results_dir / "ablation_all.csv")
 
     ms_summary = compute_multiseed_summary(df_seeds)
-    ms_summary.to_csv(results_dir / "multiseed_summary.csv", index=False)
+    write_csv_atomic(results_dir / "multiseed_summary.csv", ms_summary.to_dict("records"))
 
     cat_ms = compute_per_category_multiseed(df_seeds)
-    cat_ms.to_csv(results_dir / "per_category_multiseed.csv", index=False)
+    write_csv_atomic(results_dir / "per_category_multiseed.csv", cat_ms.to_dict("records"))
 
     stats_df = run_statistical_tests(cat_ms)
-    stats_df.to_csv(results_dir / "statistical_tests.csv", index=False)
+    write_csv_atomic(results_dir / "statistical_tests.csv", stats_df.to_dict("records"))
 
     generate_latex_tables(ms_summary, cat_ms, ablation_single, tables_dir)
     failure_details = generate_paper_figures(cfg, cat_ms, ablation_single, results_dir, paper_fig_dir)
-    write_captions(failure_details, Path("docs/figure_captions.md"))
+    write_captions(failure_details, PROJECT_ROOT / "docs" / "figure_captions.md")
 
     print("=== Multi-Seed Summary (Mean ± Std over 3 Seeds) ===")
     print(ms_summary.to_string(index=False))

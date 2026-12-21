@@ -4,7 +4,7 @@ from typing import Dict, List, Union
 
 import numpy as np
 from scipy import ndimage
-from sklearn.metrics import roc_auc_score
+from scipy.stats import rankdata
 
 
 def _to_numpy(arr: Union[np.ndarray, "torch.Tensor"]) -> np.ndarray:
@@ -12,6 +12,47 @@ def _to_numpy(arr: Union[np.ndarray, "torch.Tensor"]) -> np.ndarray:
     if hasattr(arr, "detach"):
         return arr.detach().cpu().numpy()
     return np.asarray(arr)
+
+
+def _validate_finite(name: str, arr: np.ndarray) -> np.ndarray:
+    arr = np.asarray(arr, dtype=np.float64)
+    if arr.size == 0:
+        raise ValueError(f"{name} must not be empty")
+    if not np.all(np.isfinite(arr)):
+        raise ValueError(f"{name} must contain only finite values")
+    return arr
+
+
+def _roc_auc(y_true: np.ndarray, y_score: np.ndarray) -> float:
+    """ROC AUC via average ranks (Mann-Whitney U), handling tied scores."""
+    y_true = np.asarray(y_true).ravel()
+    y_score = np.asarray(y_score, dtype=np.float64).ravel()
+    if y_true.shape != y_score.shape:
+        raise ValueError(
+            f"labels and scores must have matching lengths, got "
+            f"{y_true.size} and {y_score.size}")
+    _validate_finite("scores", y_score)
+    if not np.all(np.isin(y_true, [0, 1])):
+        raise ValueError("labels must be binary (0 = normal, 1 = defective)")
+    n_pos = int(np.sum(y_true == 1))
+    n_neg = int(np.sum(y_true == 0))
+    if n_pos == 0 or n_neg == 0:
+        raise ValueError("AUROC requires both normal (0) and defective (1) samples")
+    ranks = rankdata(y_score, method="average")
+    return float((np.sum(ranks[y_true == 1]) - n_pos * (n_pos + 1) / 2.0)
+                 / (n_pos * n_neg))
+
+
+def _paired_spatial(masks, anomaly_maps):
+    gt_raw = _squeeze_spatial(_to_numpy(masks))
+    preds_raw = _squeeze_spatial(_to_numpy(anomaly_maps))
+    if gt_raw.shape != preds_raw.shape:
+        raise ValueError(
+            f"masks and anomaly_maps must have matching shapes, got "
+            f"{gt_raw.shape} and {preds_raw.shape}")
+    _validate_finite("masks", gt_raw)
+    preds = _validate_finite("anomaly_maps", preds_raw)
+    return gt_raw > 0.5, preds
 
 
 def _squeeze_spatial(arr: np.ndarray) -> np.ndarray:
@@ -33,11 +74,13 @@ def image_auroc(labels: Union[np.ndarray, List[int]], scores: Union[np.ndarray, 
     Returns:
         Image-level AUROC in ``[0.0, 1.0]``.
     """
-    y_true = _to_numpy(labels).astype(np.int64).ravel()
-    y_score = _to_numpy(scores).astype(np.float64).ravel()
-    if np.unique(y_true).size < 2:
-        raise ValueError("image_auroc requires both normal (0) and defective (1) samples.")
-    return float(roc_auc_score(y_true, y_score))
+    y_true = _to_numpy(labels).ravel()
+    y_score = _to_numpy(scores).ravel()
+    if y_true.size != y_score.size:
+        raise ValueError(
+            f"labels and scores must have matching lengths, got "
+            f"{y_true.size} and {y_score.size}")
+    return _roc_auc(y_true, y_score)
 
 
 def pixel_auroc(masks: np.ndarray, anomaly_maps: np.ndarray) -> float:
@@ -50,11 +93,8 @@ def pixel_auroc(masks: np.ndarray, anomaly_maps: np.ndarray) -> float:
     Returns:
         Pixel-level AUROC in ``[0.0, 1.0]``.
     """
-    gt = (_squeeze_spatial(_to_numpy(masks)) > 0.5).astype(np.uint8).ravel()
-    preds = _squeeze_spatial(_to_numpy(anomaly_maps)).astype(np.float32).ravel()
-    if np.unique(gt).size < 2:
-        raise ValueError("pixel_auroc requires both normal and defective pixels.")
-    return float(roc_auc_score(gt, preds))
+    gt, preds = _paired_spatial(masks, anomaly_maps)
+    return _roc_auc(gt.astype(np.uint8).ravel(), preds.ravel())
 
 
 def pro_score(
@@ -79,11 +119,13 @@ def pro_score(
     Returns:
         Normalized PRO AUC in ``[0.0, 1.0]``.
     """
-    if not (0.0 < fpr_limit <= 1.0):
+    if not np.isfinite(fpr_limit) or not (0.0 < fpr_limit <= 1.0):
         raise ValueError(f"fpr_limit must be in (0, 1], got {fpr_limit}")
+    if not isinstance(num_thresholds, int) or isinstance(num_thresholds, bool) \
+            or num_thresholds < 2:
+        raise ValueError(f"num_thresholds must be an integer >= 2, got {num_thresholds!r}")
 
-    gt = _squeeze_spatial(_to_numpy(masks)) > 0.5
-    preds = _squeeze_spatial(_to_numpy(anomaly_maps)).astype(np.float64)
+    gt, preds = _paired_spatial(masks, anomaly_maps)
 
     # Extract score vectors for every connected defect component across all masks.
     structure = np.ones((3, 3), dtype=np.int32)
@@ -149,7 +191,7 @@ def pro_score(
         fpr_clipped = np.append(fpr_clipped, fpr_limit)
         pro_clipped = np.append(pro_clipped, p_at_limit)
 
-    auc = float(np.trapezoid(pro_clipped, fpr_clipped))
+    auc = float(np.trapezoid(pro_clipped, fpr_clipped)) if hasattr(np, "trapezoid") else float(np.trapz(pro_clipped, fpr_clipped))
     return float(auc / fpr_limit)
 
 
@@ -172,8 +214,76 @@ def compute_all_metrics(
     Returns:
         Dictionary with keys ``'image_auroc'``, ``'pixel_auroc'``, and ``'pro'``.
     """
+    labels_arr = _to_numpy(labels).ravel()
+    scores_arr = _to_numpy(scores).ravel()
+    masks_arr = _squeeze_spatial(_to_numpy(masks))
+    if labels_arr.size != scores_arr.size or labels_arr.size != masks_arr.shape[0]:
+        raise ValueError(
+            "labels, scores, and masks must describe the same number of images, "
+            f"got {labels_arr.size}, {scores_arr.size}, and {masks_arr.shape[0]}")
     return {
         "image_auroc": image_auroc(labels, scores),
         "pixel_auroc": pixel_auroc(masks, anomaly_maps),
         "pro": pro_score(masks, anomaly_maps, fpr_limit=fpr_limit),
+    }
+
+
+def _paired_segmentation(masks, anomaly_maps, threshold: float):
+    """Validate inputs for thresholded segmentation metrics.
+
+    Accepts a single ``(H, W)`` map/mask as well as ``(N, H, W)`` /
+    ``(N, 1, H, W)`` stacks. Returns ``(gt_bool, pred_bool)`` arrays.
+    """
+    if isinstance(threshold, bool) or not np.isfinite(threshold):
+        raise ValueError(f"threshold must be a finite number, got {threshold!r}")
+    gt_raw = _to_numpy(masks)
+    preds_raw = _to_numpy(anomaly_maps)
+    if gt_raw.ndim == 2:
+        gt_raw = gt_raw[None, :, :]
+    if preds_raw.ndim == 2:
+        preds_raw = preds_raw[None, :, :]
+    gt, preds = _paired_spatial(gt_raw, preds_raw)
+    return gt, preds >= float(threshold)
+
+
+def _overlap_counts(gt: np.ndarray, pred: np.ndarray):
+    tp = int(np.sum(gt & pred))
+    fp = int(np.sum(~gt & pred))
+    fn = int(np.sum(gt & ~pred))
+    return tp, fp, fn
+
+
+def dice_score(masks, anomaly_maps, threshold: float) -> float:
+    """Dice coefficient of ``anomaly_maps >= threshold`` vs ground truth.
+
+    Computed globally over all pixels. Two empty segmentations score 1.0;
+    exactly one empty scores 0.0.
+    """
+    gt, pred = _paired_segmentation(masks, anomaly_maps, threshold)
+    tp, fp, fn = _overlap_counts(gt, pred)
+    denominator = 2 * tp + fp + fn
+    if denominator == 0:
+        return 1.0
+    return float(2 * tp / denominator)
+
+
+def iou_score(masks, anomaly_maps, threshold: float) -> float:
+    """Intersection-over-Union of ``anomaly_maps >= threshold`` vs ground truth.
+
+    Computed globally over all pixels. Two empty segmentations score 1.0;
+    exactly one empty scores 0.0.
+    """
+    gt, pred = _paired_segmentation(masks, anomaly_maps, threshold)
+    tp, fp, fn = _overlap_counts(gt, pred)
+    denominator = tp + fp + fn
+    if denominator == 0:
+        return 1.0
+    return float(tp / denominator)
+
+
+def segmentation_metrics(masks, anomaly_maps, threshold: float) -> Dict[str, float]:
+    """Return ``{"dice": ..., "iou": ...}`` at the given pixel threshold."""
+    return {
+        "dice": dice_score(masks, anomaly_maps, threshold),
+        "iou": iou_score(masks, anomaly_maps, threshold),
     }
