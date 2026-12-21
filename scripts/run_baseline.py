@@ -16,7 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.data.mvtec import build_dataloaders, get_category_type, list_categories
+from src.data.mvtec import build_dataloaders, get_category_type
 from src.evaluation.metrics import compute_all_metrics
 from src.models.patchcore import (
     DefaultPatchCorePreprocess,
@@ -24,13 +24,26 @@ from src.models.patchcore import (
     center_crop_tensor,
 )
 from src.utils.config import load_config
+from src.utils.results import (
+    merge_result_rows,
+    read_csv_rows,
+    run_fingerprint,
+    write_csv_atomic,
+)
 from src.utils.seed import set_seed
+from src.utils.validation import validate_config, validate_dataset
 
 
 def parse_args() -> argparse.Namespace:
     """Parse CLI arguments."""
     parser = argparse.ArgumentParser(
         description="Run PatchCore baseline evaluation on MVTec AD."
+    )
+    parser.add_argument(
+        "--config",
+        type=str,
+        default="configs/config.yaml",
+        help="Path to config YAML (default: configs/config.yaml).",
     )
     parser.add_argument(
         "--categories",
@@ -172,6 +185,21 @@ def evaluate_category(
         min(int(cfg_crop), resize_size) if cfg_crop is not None else None
     )
 
+    fingerprint = run_fingerprint(
+        cfg,
+        variant_name="A_baseline",
+        variant_cfg={
+            "use_clahe": False,
+            "use_unsharp": False,
+            "resize_size": resize_size,
+            "crop_size": crop_size,
+        },
+        category=category,
+        seed=seed,
+        data_dir=cfg["paths"]["data_dir"],
+        project_root=PROJECT_ROOT,
+    )
+
     loaders = build_dataloaders(category, config=cfg, shuffle_train=False)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -277,12 +305,13 @@ def evaluate_category(
     return {
         "category": category,
         "type": get_category_type(category),
-        "image_auroc": round(metrics["image_auroc"], 4),
-        "pixel_auroc": round(metrics["pixel_auroc"], 4),
-        "pro": round(metrics["pro"], 4),
-        "fit_time_s": round(fit_time, 2),
-        "infer_ms_per_img": round(infer_ms_per_img, 2),
-        "peak_gpu_mb": round(peak_gpu_mb, 1),
+        "image_auroc": float(metrics["image_auroc"]),
+        "pixel_auroc": float(metrics["pixel_auroc"]),
+        "pro": float(metrics["pro"]),
+        "fit_time_s": float(fit_time),
+        "infer_ms_per_img": float(infer_ms_per_img),
+        "peak_gpu_mb": float(peak_gpu_mb),
+        "fingerprint": fingerprint,
     }
 
 
@@ -300,16 +329,16 @@ def _build_summary_rows(df: pd.DataFrame) -> pd.DataFrame:
     for cat_type, label in [("object", "mean_object"), ("texture", "mean_texture")]:
         sub = df[df["type"] == cat_type]
         if not sub.empty:
-            row = {"category": label, "type": cat_type}
+            row = {"category": label, "type": cat_type, "fingerprint": ""}
             for col in metric_cols:
-                row[col] = round(float(sub[col].mean()), 4 if col in {"image_auroc", "pixel_auroc", "pro"} else 2)
-            row["peak_gpu_mb"] = round(float(sub["peak_gpu_mb"].max()), 1)
+                row[col] = float(sub[col].mean())
+            row["peak_gpu_mb"] = float(sub["peak_gpu_mb"].max())
             summary_rows.append(row)
 
-    all_row = {"category": "mean_all", "type": "all"}
+    all_row = {"category": "mean_all", "type": "all", "fingerprint": ""}
     for col in metric_cols:
-        all_row[col] = round(float(df[col].mean()), 4 if col in {"image_auroc", "pixel_auroc", "pro"} else 2)
-    all_row["peak_gpu_mb"] = round(float(df["peak_gpu_mb"].max()), 1)
+        all_row[col] = float(df[col].mean())
+    all_row["peak_gpu_mb"] = float(df["peak_gpu_mb"].max())
     summary_rows.append(all_row)
 
     return pd.concat([df, pd.DataFrame(summary_rows)], ignore_index=True)
@@ -318,7 +347,7 @@ def _build_summary_rows(df: pd.DataFrame) -> pd.DataFrame:
 def main() -> None:
     """Entry point for running PatchCore baseline across requested categories."""
     args = parse_args()
-    cfg = load_config("configs/config.yaml")
+    cfg = load_config(args.config)
 
     if args.coreset_ratio is not None:
         cfg["model"]["coreset_ratio"] = float(args.coreset_ratio)
@@ -326,17 +355,20 @@ def main() -> None:
         cfg["data"]["image_size"] = int(args.image_size)
     if args.chunk_size is not None:
         cfg["model"]["chunk_size"] = int(args.chunk_size)
+    validate_config(cfg)
 
     results_dir = Path(args.out_dir or cfg["paths"]["results_dir"])
+    if not results_dir.is_absolute():
+        results_dir = (PROJECT_ROOT / results_dir).resolve()
     figures_dir = Path(cfg["paths"]["baseline_figures_dir"])
     maps_dir = Path(cfg["paths"]["baseline_maps_dir"])
     results_dir.mkdir(parents=True, exist_ok=True)
 
-    available = list_categories(cfg["paths"]["data_dir"])
-    categories = args.categories if args.categories is not None else available
-    for c in categories:
-        if c not in available:
-            raise ValueError(f"Unknown category {c!r}. Available: {available}")
+    categories = validate_dataset(
+        cfg["paths"]["data_dir"],
+        categories=args.categories,
+        require_all=args.categories is None,
+    )
 
     total_t0 = time.perf_counter()
     rows = []
@@ -355,9 +387,17 @@ def main() -> None:
         )
 
     total_time = time.perf_counter() - total_t0
-    df = _build_summary_rows(pd.DataFrame(rows))
     csv_path = results_dir / "baseline_patchcore.csv"
-    df.to_csv(csv_path, index=False)
+    summary_categories = {"mean_object", "mean_texture", "mean_all"}
+    existing = [r for r in read_csv_rows(csv_path)
+                if r.get("category") not in summary_categories]
+    merged = merge_result_rows(existing, rows, ["category"])
+    merged_df = pd.DataFrame(merged)
+    for col in ("image_auroc", "pixel_auroc", "pro", "fit_time_s",
+                "infer_ms_per_img", "peak_gpu_mb"):
+        merged_df[col] = pd.to_numeric(merged_df[col])
+    df = _build_summary_rows(merged_df)
+    write_csv_atomic(csv_path, df.to_dict("records"))
 
     print("\n=== PatchCore Baseline Results ===")
     print(df.to_string(index=False))

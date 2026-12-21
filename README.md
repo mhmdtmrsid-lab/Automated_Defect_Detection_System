@@ -4,11 +4,13 @@ Research-oriented mini project for **Image Processing (ELE 261)** investigating 
 
 ## Team
 
-- **Member 1:** *(TBD — see `docs/team_roles.md`)*
-- **Member 2:** *(TBD)*
-- **Member 3:** *(TBD)*
-- **Member 4:** *(TBD)*
-- **Member 5:** *(TBD)*
+- Mohamed Tamer Saied — Baseline PatchCore implementation and comparisons/benchmarking
+- Mohamed Hamed Mostafa Khater — Dataset preparation, EDA, and preprocessing
+- Ahmed Mohamed Ahmed Mohamed Ahmed — Evaluation, visualization, error analysis, and presentation slides
+- Abd Wahab Reda Sayed — System integration and Smart Holographic layer
+- Mohamed Hani Monir Ali — Literature review and research paper writing
+
+See `docs/team_roles.md` for the team's role areas.
 
 ## Setup Instructions (Windows PowerShell)
 
@@ -43,7 +45,9 @@ Research-oriented mini project for **Image Processing (ELE 261)** investigating 
   ```powershell
   python scripts/check_env.py
   ```
-- Training, evaluation, and visualization scripts will be added under `scripts/` and `src/` in upcoming phases, configured via `configs/config.yaml`.
+- Unit tests: `python -m unittest discover -s tests`
+- Fit one category, predict one image, and open the holographic viewer:
+  see [Single-Category Fit, Inference & Holographic Viewer](#single-category-fit-inference--holographic-viewer) below.
 
 ## Baseline
 
@@ -76,6 +80,55 @@ python scripts/analyze_ablation.py
 ```
 
 Outputs are saved to `outputs/results/ablation_all.csv`, `outputs/results/ablation_summary.csv`, `outputs/results/per_category_delta.csv`, `outputs/figures/ablation/`, and `docs/error_analysis.md`.
+
+## Single-Category Fit, Inference & Holographic Viewer
+
+Fit PatchCore for one category/variant and save a checkpoint. With
+`--calibrate`, an image-score threshold is estimated from a deterministic
+held-out split of `train/good` (temporary fit on the rest, threshold at the
+configured percentile of held-out good scores), then the final model is
+refitted on all of `train/good`:
+
+```powershell
+python scripts/fit_category.py --category bottle --variant C_highres --calibrate
+# options: --config, --seed, --out-dir, --calibration-fraction (0.2),
+#          --threshold-percentile (99), --device, --batch-size
+```
+
+A checkpoint is a directory (default
+`outputs/checkpoints/<category>_<variant>_seed<seed>/`) containing exactly
+two pickle-free files:
+
+- `memory_bank.npy` — coreset memory bank (plain NumPy array).
+- `metadata.json` — format version, category, variant, seed, model and
+  preprocessing settings, calibrated `threshold` (or `null`), calibration
+  details, the run fingerprint the bank was created from, and the bank
+  shape/dtype. Loading validates all of these against the bank.
+
+Run single-image inference from a checkpoint:
+
+```powershell
+python scripts/predict.py `
+    --checkpoint outputs/checkpoints/bottle_C_highres_seed42 `
+    --image data/mvtec_ad/bottle/test/broken_large/000.png
+# options: --out-dir, --pixel-threshold, --device
+```
+
+Outputs (default `outputs/predictions/<category>_<image-stem>/`):
+`original.png` (aligned resized+cropped input), `heatmap.png`,
+`overlay.png`, `anomaly_map.npy`, and `result.json` / `demo.json` with
+category, score, threshold, decision (`defective` when score > threshold,
+`good` when score <= threshold, `unknown` without a threshold), peak
+location, and the bounding box of pixels at/above the pixel threshold
+(default: the image threshold, else 75% of the peak score).
+
+Open the **Smart Holographic Inspection Viewer** by double-clicking
+`demo/index.html` (or serving the repo root, e.g.
+`python -m http.server 8000`, then visiting `http://localhost:8000/demo/`),
+and load `original.png`, `overlay.png`, and `result.json` — or drag & drop
+all three onto the stage. It is a holographic-style *visualization layer*
+for the results, not physical holography hardware. See
+[demo/README.md](demo/README.md) for exact usage.
 
 ## Results & Full Reproduction
 

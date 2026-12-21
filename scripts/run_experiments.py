@@ -19,7 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.data.mvtec import build_dataloaders, get_category_type, list_categories
+from src.data.mvtec import build_dataloaders, get_category_type
 from src.evaluation.metrics import compute_all_metrics
 from src.models.patchcore import (
     DefaultPatchCorePreprocess,
@@ -28,7 +28,16 @@ from src.models.patchcore import (
 )
 from src.preprocessing.enhancement import build_enhancer_from_config
 from src.utils.config import load_config
+from src.utils.results import (
+    fingerprint_matches,
+    merge_and_write_csv,
+    merge_result_rows,
+    read_csv_rows,
+    run_fingerprint,
+    write_csv_atomic,
+)
 from src.utils.seed import set_seed
+from src.utils.validation import validate_dataset
 
 VARIANT_ORDER = ["A_baseline", "B_enhance", "C_highres", "D_proposed"]
 
@@ -70,6 +79,17 @@ def parse_args() -> argparse.Namespace:
         help="Output results directory (default: from configs/config.yaml).",
     )
     parser.add_argument(
+        "--config",
+        type=str,
+        default="configs/config.yaml",
+        help="Path to config YAML (default: configs/config.yaml).",
+    )
+    parser.add_argument(
+        "--allow-legacy-reuse",
+        action="store_true",
+        help="Allow reusing seed-42 rows that have no run fingerprint (legacy CSVs).",
+    )
+    parser.add_argument(
         "--no-reuse-baseline",
         action="store_true",
         help="Force recomputing seed-42 results even if already saved.",
@@ -91,21 +111,36 @@ def _build_summary_rows(df: pd.DataFrame) -> pd.DataFrame:
     for cat_type, label in [("object", "mean_object"), ("texture", "mean_texture")]:
         sub = df[df["type"] == cat_type]
         if not sub.empty:
-            row = {"category": label, "type": cat_type}
+            row = {"category": label, "type": cat_type, "fingerprint": ""}
             for col in metric_cols:
-                decimals = 4 if col in {"image_auroc", "pixel_auroc", "pro"} else 2
-                row[col] = round(float(sub[col].mean()), decimals)
-            row["peak_gpu_mb"] = round(float(sub["peak_gpu_mb"].max()), 1)
+                row[col] = float(sub[col].mean())
+            row["peak_gpu_mb"] = float(sub["peak_gpu_mb"].max())
             summary_rows.append(row)
 
-    all_row = {"category": "mean_all", "type": "all"}
+    all_row = {"category": "mean_all", "type": "all", "fingerprint": ""}
     for col in metric_cols:
-        decimals = 4 if col in {"image_auroc", "pixel_auroc", "pro"} else 2
-        all_row[col] = round(float(df[col].mean()), decimals)
-    all_row["peak_gpu_mb"] = round(float(df["peak_gpu_mb"].max()), 1)
+        all_row[col] = float(df[col].mean())
+    all_row["peak_gpu_mb"] = float(df["peak_gpu_mb"].max())
     summary_rows.append(all_row)
 
     return pd.concat([df, pd.DataFrame(summary_rows)], ignore_index=True)
+
+
+def _row_from_record(rec: Dict, variant_name: str, category: str,
+                     fingerprint: str) -> Dict[str, object]:
+    return {
+        "seed": 42,
+        "variant": variant_name,
+        "category": category,
+        "type": str(rec["type"]),
+        "image_auroc": float(rec["image_auroc"]),
+        "pixel_auroc": float(rec["pixel_auroc"]),
+        "pro": float(rec["pro"]),
+        "fit_time_s": float(rec["fit_time_s"]),
+        "infer_ms_per_img": float(rec["infer_ms_per_img"]),
+        "peak_gpu_mb": float(rec["peak_gpu_mb"]),
+        "fingerprint": fingerprint,
+    }
 
 
 def _try_reuse_seed42(
@@ -116,56 +151,57 @@ def _try_reuse_seed42(
     baseline_maps_dir: Path,
     variant_maps_dir: Path,
     require_maps: bool,
+    fingerprint: str,
+    allow_legacy_reuse: bool = False,
 ) -> Optional[Dict[str, object]]:
-    """Reuse existing seed-42 results produced by the current code when available."""
+    """Reuse a seed-42 result only if its run fingerprint still matches.
+
+    Legacy rows without a fingerprint are never reused unless the caller
+    explicitly opted in with ``allow_legacy_reuse``.
+    """
     if ablation_csv.is_file():
-        adf = pd.read_csv(ablation_csv)
+        adf = pd.read_csv(ablation_csv, dtype={"fingerprint": str})
         match = adf[(adf["variant"] == variant_name) & (adf["category"] == category)]
         maps_ok = (not require_maps) or (variant_maps_dir / f"{category}.npz").is_file()
         if not match.empty and maps_ok:
             rec = match.iloc[0].to_dict()
-            return {
-                "seed": 42,
-                "variant": variant_name,
-                "category": category,
-                "type": str(rec["type"]),
-                "image_auroc": round(float(rec["image_auroc"]), 4),
-                "pixel_auroc": round(float(rec["pixel_auroc"]), 4),
-                "pro": round(float(rec["pro"]), 4),
-                "fit_time_s": round(float(rec["fit_time_s"]), 2),
-                "infer_ms_per_img": round(float(rec["infer_ms_per_img"]), 2),
-                "peak_gpu_mb": round(float(rec["peak_gpu_mb"]), 1),
-            }
+            if fingerprint_matches(rec.get("fingerprint"), fingerprint,
+                                   allow_legacy=allow_legacy_reuse):
+                return _row_from_record(rec, variant_name, category, fingerprint)
 
     if variant_name == "A_baseline" and baseline_csv.is_file():
         src_npz = baseline_maps_dir / f"{category}.npz"
         if require_maps and not src_npz.is_file():
             return None
-        bdf = pd.read_csv(baseline_csv)
+        bdf = pd.read_csv(baseline_csv, dtype={"fingerprint": str})
         match = bdf[bdf["category"] == category]
         if match.empty:
+            return None
+        rec = match.iloc[0].to_dict()
+        if not fingerprint_matches(rec.get("fingerprint"), fingerprint,
+                                   allow_legacy=allow_legacy_reuse):
             return None
         if require_maps:
             variant_maps_dir.mkdir(parents=True, exist_ok=True)
             dst_npz = variant_maps_dir / f"{category}.npz"
             if src_npz.resolve() != dst_npz.resolve():
                 shutil.copy2(src_npz, dst_npz)
-        rec = match.iloc[0].to_dict()
-        return {
-            "seed": 42,
-            "variant": "A_baseline",
-            "category": category,
-            "type": str(rec["type"]),
-            "image_auroc": round(float(rec["image_auroc"]), 4),
-            "pixel_auroc": round(float(rec["pixel_auroc"]), 4),
-            "pro": round(float(rec["pro"]), 4),
-            "fit_time_s": round(float(rec["fit_time_s"]), 2),
-            "infer_ms_per_img": round(float(rec["infer_ms_per_img"]), 2),
-            "peak_gpu_mb": round(float(rec["peak_gpu_mb"]), 1),
-        }
+        return _row_from_record(rec, "A_baseline", category, fingerprint)
 
     return None
 
+
+def _write_variant_csv(var_csv: Path, new_rows: List[Dict[str, object]]) -> None:
+    """Merge raw per-category rows into a variant CSV, then rebuild summaries."""
+    summary_categories = {"mean_object", "mean_texture", "mean_all"}
+    existing = [r for r in read_csv_rows(var_csv)
+                if r.get("category") not in summary_categories]
+    merged = merge_result_rows(existing, new_rows, ["category"])
+    var_df = pd.DataFrame(merged)
+    for col in ("image_auroc", "pixel_auroc", "pro", "fit_time_s",
+                "infer_ms_per_img", "peak_gpu_mb"):
+        var_df[col] = pd.to_numeric(var_df[col])
+    write_csv_atomic(var_csv, _build_summary_rows(var_df).to_dict("records"))
 
 def _evaluate_once(
     variant_name: str,
@@ -176,6 +212,7 @@ def _evaluate_once(
     chunk_size: int,
     seed: int,
     save_maps: bool,
+    fingerprint: str = "",
 ) -> Dict[str, object]:
     """Run one (seed, variant, category) evaluation with a specific NN chunk size."""
     cfg = copy.deepcopy(base_cfg)
@@ -301,12 +338,13 @@ def _evaluate_once(
         "variant": variant_name,
         "category": category,
         "type": get_category_type(category),
-        "image_auroc": round(metrics["image_auroc"], 4),
-        "pixel_auroc": round(metrics["pixel_auroc"], 4),
-        "pro": round(metrics["pro"], 4),
-        "fit_time_s": round(fit_time, 2),
-        "infer_ms_per_img": round(infer_ms_per_img, 2),
-        "peak_gpu_mb": round(peak_gpu_mb, 1),
+        "image_auroc": float(metrics["image_auroc"]),
+        "pixel_auroc": float(metrics["pixel_auroc"]),
+        "pro": float(metrics["pro"]),
+        "fit_time_s": float(fit_time),
+        "infer_ms_per_img": float(infer_ms_per_img),
+        "peak_gpu_mb": float(peak_gpu_mb),
+        "fingerprint": fingerprint,
     }
 
 
@@ -318,6 +356,7 @@ def evaluate_with_oom_fallback(
     maps_dir: Path,
     seed: int,
     save_maps: bool,
+    fingerprint: str = "",
 ) -> Dict[str, object]:
     """Run evaluation, halving nearest-neighbor chunk_size on CUDA OOM."""
     chunk_size = int(base_cfg["model"]["chunk_size"])
@@ -332,6 +371,7 @@ def evaluate_with_oom_fallback(
                 chunk_size=chunk_size,
                 seed=seed,
                 save_maps=save_maps,
+                fingerprint=fingerprint,
             )
         except torch.cuda.OutOfMemoryError:
             gc.collect()
@@ -353,7 +393,7 @@ def evaluate_with_oom_fallback(
 def main() -> None:
     """Run requested ablation variants across requested categories and seeds."""
     args = parse_args()
-    cfg = load_config("configs/config.yaml")
+    cfg = load_config(args.config)
     experiments_cfg = cfg["experiments"]
 
     for v in args.variants:
@@ -362,13 +402,18 @@ def main() -> None:
                 f"Unknown variant {v!r}. Available: {list(experiments_cfg.keys())}"
             )
 
-    available_cats = list_categories(cfg["paths"]["data_dir"])
-    categories = args.categories if args.categories is not None else available_cats
-    for c in categories:
-        if c not in available_cats:
-            raise ValueError(f"Unknown category {c!r}. Available: {available_cats}")
+    if any(seed < 0 for seed in args.seeds) or len(set(args.seeds)) != len(args.seeds):
+        raise ValueError(f"--seeds must be unique non-negative integers, got {args.seeds}")
+    # Fail early on incomplete/unknown datasets, before any fit/predict.
+    categories = validate_dataset(
+        cfg["paths"]["data_dir"],
+        categories=args.categories,
+        require_all=args.categories is None,
+    )
 
     out_dir = Path(args.out_dir or cfg["paths"]["results_dir"])
+    if not out_dir.is_absolute():
+        out_dir = (PROJECT_ROOT / out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     default_results_dir = Path(cfg["paths"]["results_dir"])
     ablation_csv = out_dir / "ablation_all.csv"
@@ -394,6 +439,15 @@ def main() -> None:
             )
 
             for idx, cat in enumerate(categories, start=1):
+                fingerprint = run_fingerprint(
+                    cfg,
+                    variant_name=variant_name,
+                    variant_cfg=variant_cfg,
+                    category=cat,
+                    seed=int(seed),
+                    data_dir=cfg["paths"]["data_dir"],
+                    project_root=PROJECT_ROOT,
+                )
                 reused = None
                 if int(seed) == 42 and not args.no_reuse_baseline:
                     reused = _try_reuse_seed42(
@@ -404,6 +458,8 @@ def main() -> None:
                         baseline_maps_dir=baseline_maps_dir,
                         variant_maps_dir=maps_dir,
                         require_maps=save_maps,
+                        fingerprint=fingerprint,
+                        allow_legacy_reuse=args.allow_legacy_reuse,
                     )
 
                 if reused is not None:
@@ -418,6 +474,7 @@ def main() -> None:
                         maps_dir=maps_dir,
                         seed=int(seed),
                         save_maps=save_maps,
+                        fingerprint=fingerprint,
                     )
                     tag = ""
 
@@ -434,17 +491,23 @@ def main() -> None:
                     flush=True,
                 )
 
-            # Save incremental multi-seed progress after each (variant, seed) sweep.
-            pd.DataFrame(all_rows).to_csv(all_seeds_csv, index=False)
+            # Merge incremental progress; a partial run must not erase
+            # rows from earlier variants/seeds/categories.
+            merge_and_write_csv(
+                all_seeds_csv, all_rows, ["seed", "variant", "category"])
 
             if len(args.seeds) == 1 and int(seed) == 42:
-                var_df = pd.DataFrame(variant_seed_rows).drop(columns=["seed", "variant"])
-                var_df_summary = _build_summary_rows(var_df)
-                var_csv = out_dir / f"{variant_name}.csv"
-                var_df_summary.to_csv(var_csv, index=False)
+                var_rows = [
+                    {k: v for k, v in row.items() if k not in ("seed", "variant")}
+                    for row in variant_seed_rows
+                ]
+                _write_variant_csv(out_dir / f"{variant_name}.csv", var_rows)
 
     if len(args.seeds) == 1 and int(args.seeds[0]) == 42:
-        pd.DataFrame(all_rows).drop(columns=["seed"]).to_csv(ablation_csv, index=False)
+        ablation_rows = [
+            {k: v for k, v in row.items() if k != "seed"} for row in all_rows
+        ]
+        merge_and_write_csv(ablation_csv, ablation_rows, ["variant", "category"])
 
     total_time = time.perf_counter() - total_t0
     print(f"\n=== Multi-Seed Experiments Complete in {total_time:.2f}s ===")

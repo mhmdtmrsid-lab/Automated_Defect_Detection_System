@@ -1,5 +1,6 @@
 """Analyze 4-variant ablation results and generate summary CSVs and paper figures."""
 
+import argparse
 import sys
 from pathlib import Path
 from typing import Dict, List
@@ -16,6 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from src.data.mvtec import MVTEC_CATEGORIES, MVTecDataset
 from src.preprocessing.enhancement import build_enhancer_from_config
 from src.utils.config import load_config
+from src.utils.results import write_csv_atomic
 
 plt.rcParams.update(
     {
@@ -68,15 +70,15 @@ def build_ablation_summary(df: pd.DataFrame) -> pd.DataFrame:
                 {
                     "scope": scope_name,
                     "variant": variant,
-                    "image_auroc": round(img_m, 4),
-                    "delta_image_auroc": round(img_m - base_means[scope_name]["image_auroc"], 4),
-                    "pixel_auroc": round(pix_m, 4),
-                    "delta_pixel_auroc": round(pix_m - base_means[scope_name]["pixel_auroc"], 4),
-                    "pro": round(pro_m, 4),
-                    "delta_pro": round(pro_m - base_means[scope_name]["pro"], 4),
-                    "mean_fit_time_s": round(float(v_sub["fit_time_s"].mean()), 2),
-                    "mean_infer_ms_per_img": round(float(v_sub["infer_ms_per_img"].mean()), 2),
-                    "max_peak_gpu_mb": round(float(v_sub["peak_gpu_mb"].max()), 1),
+                    "image_auroc": img_m,
+                    "delta_image_auroc": img_m - base_means[scope_name]["image_auroc"],
+                    "pixel_auroc": pix_m,
+                    "delta_pixel_auroc": pix_m - base_means[scope_name]["pixel_auroc"],
+                    "pro": pro_m,
+                    "delta_pro": pro_m - base_means[scope_name]["pro"],
+                    "mean_fit_time_s": float(v_sub["fit_time_s"].mean()),
+                    "mean_infer_ms_per_img": float(v_sub["infer_ms_per_img"].mean()),
+                    "max_peak_gpu_mb": float(v_sub["peak_gpu_mb"].max()),
                 }
             )
     return pd.DataFrame(rows)
@@ -98,12 +100,12 @@ def build_per_category_delta(df: pd.DataFrame) -> pd.DataFrame:
                     "category": cat,
                     "type": str(v_row["type"]),
                     "variant": variant,
-                    "image_auroc": round(float(v_row["image_auroc"]), 4),
-                    "delta_image_auroc": round(float(v_row["image_auroc"] - b_row["image_auroc"]), 4),
-                    "pixel_auroc": round(float(v_row["pixel_auroc"]), 4),
-                    "delta_pixel_auroc": round(float(v_row["pixel_auroc"] - b_row["pixel_auroc"]), 4),
-                    "pro": round(float(v_row["pro"]), 4),
-                    "delta_pro": round(float(v_row["pro"] - b_row["pro"]), 4),
+                    "image_auroc": float(v_row["image_auroc"]),
+                    "delta_image_auroc": float(v_row["image_auroc"] - b_row["image_auroc"]),
+                    "pixel_auroc": float(v_row["pixel_auroc"]),
+                    "delta_pixel_auroc": float(v_row["pixel_auroc"] - b_row["pixel_auroc"]),
+                    "pro": float(v_row["pro"]),
+                    "delta_pro": float(v_row["pro"] - b_row["pro"]),
                 }
             )
     return pd.DataFrame(rows)
@@ -343,7 +345,10 @@ def plot_enhancement_before_after(cfg: dict, out_path: Path) -> None:
 
 def main() -> None:
     """Generate ablation summary CSVs and all ablation figures."""
-    cfg = load_config("configs/config.yaml")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default="configs/config.yaml")
+    args = parser.parse_args()
+    cfg = load_config(args.config)
     results_dir = Path(cfg["paths"]["results_dir"])
     figures_dir = Path(cfg["paths"]["ablation_figures_dir"])
     figures_dir.mkdir(parents=True, exist_ok=True)
@@ -353,11 +358,11 @@ def main() -> None:
 
     summary_df = build_ablation_summary(df)
     summary_path = results_dir / "ablation_summary.csv"
-    summary_df.to_csv(summary_path, index=False)
+    write_csv_atomic(summary_path, summary_df.to_dict("records"))
 
     delta_df = build_per_category_delta(df)
     delta_path = results_dir / "per_category_delta.csv"
-    delta_df.to_csv(delta_path, index=False)
+    write_csv_atomic(delta_path, delta_df.to_dict("records"))
 
     plot_grouped_a_vs_d(
         df,

@@ -13,6 +13,7 @@ from torchvision.transforms import InterpolationMode
 
 from src.utils.config import load_config
 from src.utils.seed import set_seed
+from src.utils.validation import validate_config, validate_dataset
 
 # Official 15 MVTec AD categories grouped by surface type.
 MVTEC_TEXTURE_CATEGORIES: Tuple[str, ...] = (
@@ -230,6 +231,8 @@ def build_dataloaders(
         Dictionary with ``'train'`` and ``'test'`` ``DataLoader`` instances.
     """
     cfg = config if config is not None else load_config(config_path)
+    validate_config(cfg)
+    validate_dataset(cfg["paths"]["data_dir"], categories=[category])
 
     seed = int(cfg.get("seed", 42))
     set_seed(seed)
